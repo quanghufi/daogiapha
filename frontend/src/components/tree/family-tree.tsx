@@ -163,22 +163,23 @@ const GENERATION_COLORS: Record<number, { bg: string; border: string; badge: str
   14: { bg: '#082236', border: '#0c2e4c', badge: '#041620', badgeText: '#fff', text: '#ffffff' },     // Đời 14
 };
 
-// Branch view colors: distinct per relative generation (Đỏ → Cam → Vàng → Xanh lá → Xanh dương)
+// Branch view colors: 14 unique colors — no repeats across generations
+// Text colors are paired for optimal readability and visual harmony
 const BRANCH_GENERATION_COLORS: Record<number, { bg: string; border: string; badge: string; badgeText: string; text: string }> = {
-  1: { bg: '#f44336', border: '#d32f2f', badge: '#b71c1c', badgeText: '#ffd700', text: '#ffd700' },  // Đời 1: Đỏ, chữ Vàng
-  2: { bg: '#ff9800', border: '#f57c00', badge: '#e65100', badgeText: '#fff', text: '#ffffff' },     // Đời 2: Cam, chữ Trắng
-  3: { bg: '#4caf50', border: '#388e3c', badge: '#1b5e20', badgeText: '#fff', text: '#0d47a1' },     // Đời 3: Xanh lá sáng, chữ Xanh dương đậm
-  4: { bg: '#03a9f4', border: '#0288d1', badge: '#01579b', badgeText: '#fff', text: '#ffffff' },     // Đời 4: Xanh nhạt (Sky Blue), chữ Trắng
-  5: { bg: '#2196f3', border: '#1976d2', badge: '#0d47a1', badgeText: '#fff', text: '#ffffff' },     // Đời 5: Xanh dương (Royal Blue), chữ Trắng
-  6: { bg: '#9c27b0', border: '#7b1fa2', badge: '#4a148c', badgeText: '#fff', text: '#ffffff' },     // Đời 6: Tím
-  7: { bg: '#f44336', border: '#d32f2f', badge: '#b71c1c', badgeText: '#ffd700', text: '#ffd700' },  // Đời 7: Đỏ
-  8: { bg: '#ff9800', border: '#f57c00', badge: '#e65100', badgeText: '#fff', text: '#ffffff' },     // Đời 8: Cam
-  9: { bg: '#4caf50', border: '#388e3c', badge: '#1b5e20', badgeText: '#fff', text: '#0d47a1' },     // Đời 9: Xanh lá
-  10: { bg: '#03a9f4', border: '#0288d1', badge: '#01579b', badgeText: '#fff', text: '#ffffff' },     // Đời 10: Xanh nhạt
-  11: { bg: '#2196f3', border: '#1976d2', badge: '#0d47a1', badgeText: '#fff', text: '#ffffff' },     // Đời 11: Xanh dương
-  12: { bg: '#9c27b0', border: '#7b1fa2', badge: '#4a148c', badgeText: '#fff', text: '#ffffff' },     // Đời 12: Tím
-  13: { bg: '#f44336', border: '#d32f2f', badge: '#b71c1c', badgeText: '#ffd700', text: '#ffd700' },  // Đời 13: Đỏ
-  14: { bg: '#ff9800', border: '#f57c00', badge: '#e65100', badgeText: '#fff', text: '#ffffff' },     // Đời 14: Cam
+  1:  { bg: '#f44336', border: '#d32f2f', badge: '#b71c1c', badgeText: '#ffd700', text: '#ffd700' },  // Đời 1: Đỏ + Vàng gold (truyền thống)
+  2:  { bg: '#ff9800', border: '#f57c00', badge: '#e65100', badgeText: '#fff', text: '#4e2700' },     // Đời 2: Cam + Nâu đậm (dễ đọc)
+  3:  { bg: '#4caf50', border: '#388e3c', badge: '#1b5e20', badgeText: '#fff', text: '#ffffff' },     // Đời 3: Xanh lá + Trắng
+  4:  { bg: '#03a9f4', border: '#0288d1', badge: '#01579b', badgeText: '#fff', text: '#ffffff' },     // Đời 4: Xanh trời + Trắng
+  5:  { bg: '#2196f3', border: '#1976d2', badge: '#0d47a1', badgeText: '#fff', text: '#ffffff' },     // Đời 5: Xanh dương + Trắng
+  6:  { bg: '#9c27b0', border: '#7b1fa2', badge: '#4a148c', badgeText: '#fff', text: '#ffffff' },     // Đời 6: Tím + Trắng
+  7:  { bg: '#e91e63', border: '#c2185b', badge: '#880e4f', badgeText: '#fff', text: '#ffffff' },     // Đời 7: Hồng đậm + Trắng
+  8:  { bg: '#009688', border: '#00796b', badge: '#004d40', badgeText: '#fff', text: '#ffffff' },     // Đời 8: Xanh ngọc + Trắng
+  9:  { bg: '#f57f17', border: '#e65100', badge: '#bf360c', badgeText: '#fff', text: '#3e2723' },     // Đời 9: Vàng nghệ + Nâu sẫm (dễ đọc)
+  10: { bg: '#795548', border: '#5d4037', badge: '#3e2723', badgeText: '#ffe0b2', text: '#ffe0b2' },  // Đời 10: Nâu + Vàng kem (ấm áp)
+  11: { bg: '#1a237e', border: '#283593', badge: '#0d1259', badgeText: '#ffd700', text: '#ffd700' },  // Đời 11: Navy + Vàng gold (sang trọng)
+  12: { bg: '#e64a19', border: '#d84315', badge: '#bf360c', badgeText: '#fff', text: '#ffffff' },     // Đời 12: Cam đậm + Trắng
+  13: { bg: '#546e7a', border: '#455a64', badge: '#37474f', badgeText: '#fff', text: '#ffffff' },     // Đời 13: Xám xanh + Trắng
+  14: { bg: '#2e7d32', border: '#1b5e20', badge: '#0a3d0a', badgeText: '#e8f5e9', text: '#e8f5e9' }, // Đời 14: Xanh lá đậm + Xanh nhạt
 };
 
 function getGenerationColor(generation: number | null | undefined, isBranch: boolean = false) {
