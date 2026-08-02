@@ -132,15 +132,25 @@ frontend/src/
 │   └── index.ts                    # All TypeScript type definitions (single file)
 ```
 
-Database migrations (run in Supabase SQL Editor, in order):
+Canonical database source of truth:
 ```
 frontend/supabase/
-├── database-setup.sql              # Core 7 tables: people, families, children, profiles, contributions, events, media
-├── sprint6-migration.sql           # 4 tables: achievements, fund_transactions, scholarships, clan_articles
-├── cau-duong-migration.sql         # 2 tables: cau_duong_pools, cau_duong_assignments
-├── sprint75-migration.sql          # ALTER profiles + is_person_in_subtree() function
-└── storage-setup.sql               # Supabase Storage bucket 'media'
+├── migrations/                     # Canonical SQL chain, applied lexicographically
+├── seed.sql                        # Deterministic local security fixtures
+├── tests/database/                 # pgTAP database contracts
+└── legacy/                         # Historical SQL archive; never apply
 ```
+
+Local database workflow (Docker or Podman required):
+```bash
+cd frontend
+pnpm db:start
+pnpm db:reset      # Applies migrations/, then seed.sql
+pnpm test:db
+pnpm db:stop
+```
+
+`frontend/supabase/legacy/` is not a migration source. Never run legacy SQL or `pnpm db:reset` against production.
 
 SDLC docs:
 ```

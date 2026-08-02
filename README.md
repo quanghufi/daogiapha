@@ -58,10 +58,15 @@ cd frontend && pnpm install
 cp .env.local.example .env.local
 # Edit .env.local with your Supabase credentials
 
-# Setup database (run in Supabase SQL Editor, in order)
-# 1. frontend/supabase/database-setup.sql      — core 7 tables
-# 2. frontend/supabase/sprint6-migration.sql   — v1.3 culture tables
-# 3. frontend/supabase/cau-duong-migration.sql — v1.4 ceremony tables
+# Start and rebuild the canonical local database (Docker or Podman required)
+pnpm db:start
+pnpm db:reset  # Applies frontend/supabase/migrations/ in order, then seed.sql
+
+# Optional database contract tests
+pnpm test:db
+
+# frontend/supabase/legacy/ is historical only. Never run those files.
+# Never run db:reset against production.
 
 # Run development server
 pnpm dev
@@ -100,10 +105,10 @@ AncestorTree/
 │   │   ├── hooks/                  # Custom React hooks
 │   │   ├── lib/                    # Supabase client, data layer
 │   │   └── types/                  # TypeScript types
-│   └── supabase/                   # Database migrations
-│       ├── database-setup.sql      # Core tables (7)
-│       ├── sprint6-migration.sql   # v1.3 tables (4)
-│       └── cau-duong-migration.sql # v1.4 tables (2)
+│   └── supabase/                   # Database source of truth
+│       ├── migrations/             # Canonical ordered migration chain
+│       ├── seed.sql                # Deterministic local test fixtures
+│       └── legacy/                 # Historical SQL; never apply
 ├── .sdlc-config.json               # SDLC configuration
 ├── CLAUDE.md                       # AI assistant guidelines
 └── README.md
@@ -154,7 +159,7 @@ AncestorTree is designed to be **forked and customized**. Any Vietnamese family 
 
 1. Fork this repo
 2. Create a free Supabase project
-3. Run the database setup SQL
+3. Rebuild the local database from `frontend/supabase/migrations/` with `pnpm db:reset`
 4. Deploy to Vercel (free)
 5. Start entering family data
 

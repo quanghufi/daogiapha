@@ -2,6 +2,8 @@
 -- These example.test users are placeholders without passwords and cannot sign in.
 -- Never replace them with production identities or credentials.
 
+BEGIN;
+
 INSERT INTO public.people (
   id,
   handle,
@@ -364,9 +366,18 @@ FROM (
 )
 WHERE profile.user_id = fixture.user_id;
 
-UPDATE public.profiles
+UPDATE public.profiles AS profile
 SET verified_by = '30000000-0000-0000-0000-000000000005'
-WHERE is_verified = true;
+WHERE profile.user_id IN (
+  '20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002',
+  '20000000-0000-0000-0000-000000000003',
+  '20000000-0000-0000-0000-000000000004',
+  '20000000-0000-0000-0000-000000000005',
+  '20000000-0000-0000-0000-000000000006',
+  '20000000-0000-0000-0000-000000000007'
+)
+AND profile.is_verified = true;
 
 INSERT INTO storage.buckets (
   id,
@@ -395,3 +406,5 @@ ON CONFLICT (id) DO UPDATE SET
   public = EXCLUDED.public,
   file_size_limit = EXCLUDED.file_size_limit,
   allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+COMMIT;
