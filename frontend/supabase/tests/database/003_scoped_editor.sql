@@ -28,7 +28,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(26);
+SELECT plan(28);
 
 SELECT ok(
   public.is_person_in_subtree(
@@ -45,8 +45,9 @@ SELECT ok(
   'seed fixture places the outside person beyond the scoped editor subtree'
 );
 
--- Deterministic descendants used by the anchor/link matrix. These rows exist
--- only inside this test transaction and are removed by the outer ROLLBACK.
+-- Deterministic people used by the anchor/link matrix. People 301 and 302 are
+-- gender-valid spouse fixtures on separate in-scope family branches; person
+-- 304 is an unrelated outside female. The outer ROLLBACK removes every row.
 INSERT INTO public.people (
   id,
   handle,
@@ -87,11 +88,27 @@ VALUES
     'Link Child',
     'Test',
     1,
-    4,
+    3,
     1,
     2001,
     true,
     true,
+    2,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '12000000-0000-0000-0000-000000000304',
+    'test-scoped-outside-spouse',
+    'Scoped Outside Spouse',
+    'Outside Spouse',
+    'Test',
+    2,
+    1,
+    2,
+    1982,
+    true,
+    false,
     2,
     '2026-01-01 00:00:00+00',
     '2026-01-01 00:00:00+00'
@@ -106,15 +123,25 @@ INSERT INTO public.families (
   created_at,
   updated_at
 )
-VALUES (
-  '42000000-0000-0000-0000-000000000301',
-  'test-scoped-temp-family',
-  '10000000-0000-0000-0000-000000000004',
-  NULL,
-  99,
-  '2026-01-01 00:00:00+00',
-  '2026-01-01 00:00:00+00'
-);
+VALUES
+  (
+    '42000000-0000-0000-0000-000000000301',
+    'test-scoped-temp-family',
+    '10000000-0000-0000-0000-000000000004',
+    NULL,
+    99,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '42000000-0000-0000-0000-000000000302',
+    'test-scoped-temp-branch-family',
+    '10000000-0000-0000-0000-000000000003',
+    NULL,
+    98,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  );
 
 INSERT INTO public.children (id, family_id, person_id, sort_order, created_at)
 VALUES
@@ -127,9 +154,9 @@ VALUES
   ),
   (
     '52000000-0000-0000-0000-000000000302',
-    '42000000-0000-0000-0000-000000000301',
+    '42000000-0000-0000-0000-000000000302',
     '12000000-0000-0000-0000-000000000302',
-    2,
+    1,
     '2026-01-01 00:00:00+00'
   );
 
@@ -361,6 +388,36 @@ SELECT ok(
   'scoped editor cannot create a spouse through an outside anchor'
 );
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_spouse(
+      '12000000-0000-0000-0000-000000000301',
+      '10000000-0000-0000-0000-000000000005'
+    )
+  $sql$),
+  'scoped editor cannot link an outside spouse to an in-scope anchor'
+);
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_spouse(
+      '10000000-0000-0000-0000-000000000005',
+      '12000000-0000-0000-0000-000000000301'
+    )
+  $sql$),
+  'scoped editor cannot link an in-scope spouse through an outside anchor'
+);
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_spouse(
+      '10000000-0000-0000-0000-000000000005',
+      '12000000-0000-0000-0000-000000000304'
+    )
+  $sql$),
+  'scoped editor cannot link two outside people as spouses'
+);
+
 SELECT lives_ok(
   $sql$
     SELECT public.link_existing_spouse(
@@ -368,7 +425,7 @@ SELECT lives_ok(
       '12000000-0000-0000-0000-000000000301'
     )
   $sql$,
-  'scoped editor can link two existing people inside the subtree as spouses'
+  'scoped editor can link two existing people on separate in-scope branches as spouses'
 );
 
 RESET ROLE;
@@ -391,22 +448,13 @@ SET LOCAL ROLE authenticated;
 
 SELECT ok(
   pg_temp.security_rejected($sql$
-    SELECT public.link_existing_spouse(
-      '12000000-0000-0000-0000-000000000301',
-      '10000000-0000-0000-0000-000000000005'
+    SELECT public.link_existing_child(
+      '40000000-0000-0000-0000-000000000001',
+      '12000000-0000-0000-0000-000000000302',
+      9
     )
   $sql$),
-  'scoped editor cannot link an outside spouse to an in-scope anchor'
-);
-
-SELECT ok(
-  pg_temp.security_rejected($sql$
-    SELECT public.link_existing_spouse(
-      '10000000-0000-0000-0000-000000000005',
-      '12000000-0000-0000-0000-000000000301'
-    )
-  $sql$),
-  'scoped editor cannot link an in-scope spouse through an outside anchor'
+  'scoped editor cannot link an in-scope child to an outside family'
 );
 
 SELECT lives_ok(
