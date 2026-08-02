@@ -39,6 +39,43 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.visible_person_life_fields(target_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  snapshot JSONB;
+BEGIN
+  IF to_regclass('public.people_visible') IS NULL THEN
+    RETURN jsonb_build_object(
+      'birth_date', '__people_visible_missing__',
+      'birth_year', '__people_visible_missing__',
+      'birth_place', '__people_visible_missing__',
+      'death_date', '__people_visible_missing__',
+      'death_year', '__people_visible_missing__',
+      'death_place', '__people_visible_missing__',
+      'death_lunar', '__people_visible_missing__'
+    );
+  END IF;
+
+  EXECUTE (
+    'SELECT jsonb_build_object('
+      || '''birth_date'', birth_date, '
+      || '''birth_year'', birth_year, '
+      || '''birth_place'', birth_place, '
+      || '''death_date'', death_date, '
+      || '''death_year'', death_year, '
+      || '''death_place'', death_place, '
+      || '''death_lunar'', death_lunar) '
+      || 'FROM public.people_visible WHERE id = $1'
+  )
+  INTO snapshot
+  USING target_id;
+
+  RETURN snapshot;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.person_is_visible(target_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -95,12 +132,15 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION pg_temp.basic_relationships_present(target_id UUID)
+CREATE OR REPLACE FUNCTION pg_temp.relationship_projection_matches(
+  expected_family_ids UUID[],
+  expected_child_ids UUID[]
+)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 AS $$
 DECLARE
-  relationships_present BOOLEAN;
+  projection_matches BOOLEAN;
 BEGIN
   IF to_regclass('public.families_visible') IS NULL
      OR to_regclass('public.children_visible') IS NULL THEN
@@ -109,19 +149,17 @@ BEGIN
 
   EXECUTE (
     'SELECT '
-      || 'EXISTS ('
-      || 'SELECT 1 FROM public.families_visible AS family '
-      || 'WHERE family.father_id = $1 OR family.mother_id = $1'
-      || ') '
-      || 'OR EXISTS ('
-      || 'SELECT 1 FROM public.children_visible AS child '
-      || 'WHERE child.person_id = $1'
-      || ')'
+      || 'COALESCE(('
+      || 'SELECT array_agg(id ORDER BY id) FROM public.families_visible'
+      || '), ARRAY[]::UUID[]) = $1 '
+      || 'AND COALESCE(('
+      || 'SELECT array_agg(id ORDER BY id) FROM public.children_visible'
+      || '), ARRAY[]::UUID[]) = $2'
   )
-  INTO relationships_present
-  USING target_id;
+  INTO projection_matches
+  USING expected_family_ids, expected_child_ids;
 
-  RETURN relationships_present;
+  RETURN projection_matches;
 END;
 $$;
 
@@ -188,7 +226,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(124);
+SELECT plan(149);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -211,9 +249,19 @@ SELECT ok(
   'anonymous guest sees complete basic fields for a privacy-level-0 person'
 );
 SELECT ok(
-  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000001'),
-  'anonymous guest sees public family relationships for a privacy-level-0 person'
+  pg_temp.relationship_projection_matches(
+    ARRAY['40000000-0000-0000-0000-000000000001'::UUID],
+    ARRAY[]::UUID[]
+  ),
+  'anonymous guest sees only the public family row and no level-1 or level-2 child rows'
 );
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'birth_date'), '1940-01-15', 'anonymous level-0 birth date is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'birth_year'), '1940', 'anonymous level-0 birth year is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'birth_place'), 'Test Village', 'anonymous level-0 birth place is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'death_date'), '2020-08-20', 'anonymous level-0 death date is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'death_year'), '2020', 'anonymous level-0 death year is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'death_place'), 'Test City', 'anonymous level-0 death place is projected');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000001')->>'death_lunar'), '02/07', 'anonymous level-0 lunar death date is projected');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'anonymous level-0 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'anonymous level-0 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'anonymous level-0 zalo is masked');
@@ -252,6 +300,13 @@ SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-00000000000
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'facebook'), 'https://example.test/scoped-root', 'verified viewer sees level-1 facebook');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'address'), '3 Test Lane', 'verified viewer sees level-1 address');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'notes'), 'member notes', 'verified viewer sees level-1 notes');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'birth_date'), '1970-03-10', 'verified viewer sees level-1 birth date');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'birth_year'), '1970', 'verified viewer sees level-1 birth year');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'birth_place'), 'Test Village', 'verified viewer sees level-1 birth place');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'death_date'), NULL::TEXT, 'verified viewer sees nullable level-1 death date');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'death_year'), NULL::TEXT, 'verified viewer sees nullable level-1 death year');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'death_place'), NULL::TEXT, 'verified viewer sees nullable level-1 death place');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000003')->>'death_lunar'), NULL::TEXT, 'verified viewer sees nullable level-1 lunar death date');
 SELECT ok(
   pg_temp.security_rejected($sql$
     SELECT phone, email, zalo, facebook, address, notes
@@ -269,9 +324,25 @@ SELECT ok(
   'verified viewer sees complete basic fields for a privacy-level-2 person'
 );
 SELECT ok(
-  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
-  'verified viewer sees family relationships for a privacy-level-2 person'
+  pg_temp.relationship_projection_matches(
+    ARRAY[
+      '40000000-0000-0000-0000-000000000001'::UUID,
+      '40000000-0000-0000-0000-000000000002'::UUID
+    ],
+    ARRAY[
+      '50000000-0000-0000-0000-000000000001'::UUID,
+      '50000000-0000-0000-0000-000000000002'::UUID
+    ]
+  ),
+  'verified viewer sees exactly the expected family and child relationship rows'
 );
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'birth_date'), '1995-04-12', 'verified viewer sees level-2 birth date');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'birth_year'), '1995', 'verified viewer sees level-2 birth year');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'birth_place'), 'Test Village', 'verified viewer sees level-2 birth place');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'death_date'), '2025-01-09', 'verified viewer sees level-2 death date');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'death_year'), '2025', 'verified viewer sees level-2 death year');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'death_place'), 'Test City', 'verified viewer sees level-2 death place');
+SELECT is((pg_temp.visible_person_life_fields('10000000-0000-0000-0000-000000000004')->>'death_lunar'), '10/12', 'verified viewer sees level-2 lunar death date');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'viewer level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'viewer level-2 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'viewer level-2 zalo is masked');
@@ -292,8 +363,17 @@ SELECT ok(
   'linked viewer sees complete basic fields for their privacy-level-2 person'
 );
 SELECT ok(
-  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
-  'linked viewer sees family relationships for their privacy-level-2 person'
+  pg_temp.relationship_projection_matches(
+    ARRAY[
+      '40000000-0000-0000-0000-000000000001'::UUID,
+      '40000000-0000-0000-0000-000000000002'::UUID
+    ],
+    ARRAY[
+      '50000000-0000-0000-0000-000000000001'::UUID,
+      '50000000-0000-0000-0000-000000000002'::UUID
+    ]
+  ),
+  'linked viewer sees exactly the permitted family and child relationship rows'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), '0900000004', 'linked viewer sees their phone');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), 'linked-private@example.test', 'linked viewer sees their email');
@@ -302,8 +382,12 @@ SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-00000000000
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), '4 Test Lane', 'linked viewer sees their address');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), 'private linked notes', 'linked viewer sees their notes');
 SELECT ok(
-  NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000005'),
-  'linked viewer cannot see another privacy-level-2 person'
+  pg_temp.person_is_visible('10000000-0000-0000-0000-000000000005'),
+  'linked viewer can see basic fields for another privacy-level-2 person'
+);
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000005'),
+  'linked viewer sees complete basic fields for another privacy-level-2 person'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'phone'), NULL::TEXT, 'linked viewer outside level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'email'), NULL::TEXT, 'linked viewer outside level-2 email is masked');
@@ -337,8 +421,17 @@ SELECT ok(
   'scoped editor sees complete basic fields for an in-subtree privacy-level-2 person'
 );
 SELECT ok(
-  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
-  'scoped editor sees family relationships for an in-subtree privacy-level-2 person'
+  pg_temp.relationship_projection_matches(
+    ARRAY[
+      '40000000-0000-0000-0000-000000000001'::UUID,
+      '40000000-0000-0000-0000-000000000002'::UUID
+    ],
+    ARRAY[
+      '50000000-0000-0000-0000-000000000001'::UUID,
+      '50000000-0000-0000-0000-000000000002'::UUID
+    ]
+  ),
+  'scoped editor sees exactly the permitted family and child relationship rows'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), '0900000004', 'scoped editor sees in-subtree level-2 phone');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), 'linked-private@example.test', 'scoped editor sees in-subtree level-2 email');
@@ -433,6 +526,15 @@ SELECT ok(
   pg_temp.guest_privacy_contract(),
   'unverified scoped editor is reduced to the guest privacy contract'
 );
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.update_person_secure(
+      '10000000-0000-0000-0000-000000000004',
+      '{"occupation":"inactive scoped mutation must be rejected"}'::jsonb
+    )
+  $sql$),
+  'unverified scoped editor cannot mutate an in-scope person through the secure RPC'
+);
 
 RESET ROLE;
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000004';
@@ -442,6 +544,15 @@ SELECT ok(
   pg_temp.guest_privacy_contract(),
   'unverified global editor is reduced to the guest privacy contract'
 );
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.update_person_secure(
+      '10000000-0000-0000-0000-000000000005',
+      '{"occupation":"inactive global mutation must be rejected"}'::jsonb
+    )
+  $sql$),
+  'unverified global editor cannot mutate a person through the secure RPC'
+);
 
 RESET ROLE;
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
@@ -450,6 +561,15 @@ SET LOCAL ROLE authenticated;
 SELECT ok(
   pg_temp.guest_privacy_contract(),
   'suspended admin is reduced to the guest privacy contract'
+);
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.admin_update_user_role(
+      '20000000-0000-0000-0000-000000000001',
+      'editor'
+    )
+  $sql$),
+  'suspended admin cannot invoke the admin role mutation RPC'
 );
 
 RESET ROLE;

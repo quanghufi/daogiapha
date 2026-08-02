@@ -28,7 +28,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(10);
+SELECT plan(20);
 
 SELECT ok(
   public.is_person_in_subtree(
@@ -44,6 +44,94 @@ SELECT ok(
   ),
   'seed fixture places the outside person beyond the scoped editor subtree'
 );
+
+-- Deterministic descendants used by the anchor/link matrix. These rows exist
+-- only inside this test transaction and are removed by the outer ROLLBACK.
+INSERT INTO public.people (
+  id,
+  handle,
+  display_name,
+  first_name,
+  surname,
+  gender,
+  generation,
+  chi,
+  birth_year,
+  is_living,
+  is_patrilineal,
+  privacy_level,
+  created_at,
+  updated_at
+)
+VALUES
+  (
+    '12000000-0000-0000-0000-000000000301',
+    'test-scoped-temp-mother',
+    'Scoped Temp Mother',
+    'Temp Mother',
+    'Test',
+    2,
+    4,
+    1,
+    2000,
+    true,
+    false,
+    2,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '12000000-0000-0000-0000-000000000302',
+    'test-scoped-link-child',
+    'Scoped Link Child',
+    'Link Child',
+    'Test',
+    1,
+    4,
+    1,
+    2001,
+    true,
+    true,
+    2,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  );
+
+INSERT INTO public.families (
+  id,
+  handle,
+  father_id,
+  mother_id,
+  sort_order,
+  created_at,
+  updated_at
+)
+VALUES (
+  '42000000-0000-0000-0000-000000000301',
+  'test-scoped-temp-family',
+  '10000000-0000-0000-0000-000000000004',
+  NULL,
+  99,
+  '2026-01-01 00:00:00+00',
+  '2026-01-01 00:00:00+00'
+);
+
+INSERT INTO public.children (id, family_id, person_id, sort_order, created_at)
+VALUES
+  (
+    '52000000-0000-0000-0000-000000000301',
+    '42000000-0000-0000-0000-000000000301',
+    '12000000-0000-0000-0000-000000000301',
+    1,
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '52000000-0000-0000-0000-000000000302',
+    '42000000-0000-0000-0000-000000000301',
+    '12000000-0000-0000-0000-000000000302',
+    2,
+    '2026-01-01 00:00:00+00'
+  );
 
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
 SET LOCAL request.jwt.claim.role = 'authenticated';
@@ -139,6 +227,159 @@ SELECT results_eq(
   'create_child_person persists the child and its single-parent relationship'
 );
 SET LOCAL ROLE authenticated;
+
+SELECT lives_ok(
+  $sql$
+    SELECT public.create_child_person(
+      '{"handle":"test-scoped-mother-only-child","display_name":"Scoped Mother-only Child","gender":2,"generation":5}'::jsonb,
+      NULL,
+      '12000000-0000-0000-0000-000000000301'
+    )
+  $sql$,
+  'scoped editor can create an anchored child with only an in-scope mother'
+);
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT
+      person.handle::text,
+      family.father_id,
+      family.mother_id
+    FROM public.people AS person
+    JOIN public.children AS child ON child.person_id = person.id
+    JOIN public.families AS family ON family.id = child.family_id
+    WHERE person.handle = 'test-scoped-mother-only-child'
+  $sql$,
+  $sql$
+    VALUES (
+      'test-scoped-mother-only-child'::text,
+      NULL::uuid,
+      '12000000-0000-0000-0000-000000000301'::uuid
+    )
+  $sql$,
+  'create_child_person persists the mother-only relationship'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT lives_ok(
+  $sql$
+    SELECT public.create_child_person(
+      '{"handle":"test-scoped-two-parent-child","display_name":"Scoped Two-parent Child","gender":1,"generation":5}'::jsonb,
+      '10000000-0000-0000-0000-000000000004',
+      '12000000-0000-0000-0000-000000000301'
+    )
+  $sql$,
+  'scoped editor can create a child when both parents are inside the subtree'
+);
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT
+      person.handle::text,
+      family.father_id,
+      family.mother_id
+    FROM public.people AS person
+    JOIN public.children AS child ON child.person_id = person.id
+    JOIN public.families AS family ON family.id = child.family_id
+    WHERE person.handle = 'test-scoped-two-parent-child'
+  $sql$,
+  $sql$
+    VALUES (
+      'test-scoped-two-parent-child'::text,
+      '10000000-0000-0000-0000-000000000004'::uuid,
+      '12000000-0000-0000-0000-000000000301'::uuid
+    )
+  $sql$,
+  'create_child_person persists both in-scope parent anchors'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.create_child_person(
+      '{"handle":"test-scoped-mixed-anchor-child","display_name":"Scoped Mixed-anchor Child","gender":1,"generation":5}'::jsonb,
+      '10000000-0000-0000-0000-000000000004',
+      '10000000-0000-0000-0000-000000000005'
+    )
+  $sql$),
+  'scoped editor cannot create a child with one in-scope and one outside parent'
+);
+
+SELECT lives_ok(
+  $sql$
+    SELECT public.create_spouse_person(
+      '{"handle":"test-scoped-spouse","display_name":"Scoped Spouse","gender":2,"generation":3}'::jsonb,
+      '10000000-0000-0000-0000-000000000004'
+    )
+  $sql$,
+  'scoped editor can create a spouse through an in-scope anchor'
+);
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT
+      spouse.handle::text,
+      family.father_id,
+      (family.mother_id = spouse.id) AS spouse_linked
+    FROM public.people AS spouse
+    JOIN public.families AS family ON family.mother_id = spouse.id
+    WHERE spouse.handle = 'test-scoped-spouse'
+      AND family.father_id = '10000000-0000-0000-0000-000000000004'
+  $sql$,
+  $sql$
+    VALUES (
+      'test-scoped-spouse'::text,
+      '10000000-0000-0000-0000-000000000004'::uuid,
+      true
+    )
+  $sql$,
+  'create_spouse_person persists the in-scope spouse relationship'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT lives_ok(
+  $sql$
+    SELECT public.link_existing_child(
+      '40000000-0000-0000-0000-000000000002',
+      '12000000-0000-0000-0000-000000000302',
+      7
+    )
+  $sql$,
+  'scoped editor can link an existing in-scope child to an in-scope family'
+);
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT family_id, person_id, sort_order
+    FROM public.children
+    WHERE family_id = '40000000-0000-0000-0000-000000000002'
+      AND person_id = '12000000-0000-0000-0000-000000000302'
+  $sql$,
+  $sql$
+    VALUES (
+      '40000000-0000-0000-0000-000000000002'::uuid,
+      '12000000-0000-0000-0000-000000000302'::uuid,
+      7
+    )
+  $sql$,
+  'link_existing_child persists the in-scope family and child anchor'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_child(
+      '40000000-0000-0000-0000-000000000002',
+      '10000000-0000-0000-0000-000000000005',
+      8
+    )
+  $sql$),
+  'scoped editor cannot link an outside child to an in-scope family'
+);
 
 SELECT ok(
   pg_temp.security_rejected($sql$
