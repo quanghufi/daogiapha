@@ -79,12 +79,12 @@ EXCEPTION
     RETURN caught_sqlstate = '42501'
       OR (
         caught_sqlstate = 'P0001'
-        AND caught_message ~* '(not[[:space:]]+authori[sz]ed|unauthori[sz]ed|authori[sz]ation[[:space:]]+required|authentication[[:space:]]+required|not[[:space:]]+authenticated|permission[[:space:]]+denied|insufficient[[:space:]]+permission|access[[:space:]]+(denied|forbidden)|forbidden|role[[:space:]]+required|requires?[[:space:]].*role|outside[[:space:]].*(scope|subtree)|out[[:space:]]+of[[:space:]]+scope|not[[:space:]]+in[[:space:]].*subtree|active[[:space:]].*member[[:space:]]+required|not[[:space:]]+an?[[:space:]]+active[[:space:]]+member|member[[:space:]]+(state|status)|unverified|(must[[:space:]]+be|is[[:space:]]+not)[[:space:]]+verified|verification[[:space:]]+required|suspended|inactive[[:space:]]+(member|account))'
+        AND caught_message ~* '(not[[:space:]]+authori[sz]ed|unauthori[sz]ed|authori[sz]ation[[:space:]]+required|authentication[[:space:]]+required|not[[:space:]]+authenticated|permission[[:space:]]+denied|insufficient[[:space:]]+permission|access[[:space:]]+(denied|forbidden)|forbidden|role[[:space:]]+required|requires?[[:space:]].*role|outside[[:space:]].*(scope|subtree)|out[[:space:]]+of[[:space:]]+scope|not[[:space:]]+in[[:space:]].*subtree|active[[:space:]].*member[[:space:]]+required|not[[:space:]]+an?[[:space:]]+active[[:space:]]+member|(account|member|user)[[:space:]]+is[[:space:]]+(unverified|not[[:space:]]+verified|suspended|inactive)|(unverified|suspended|inactive)[[:space:]]+(account|member|user)|(must[[:space:]]+be|is[[:space:]]+not)[[:space:]]+verified|verification[[:space:]]+required)'
       );
 END;
 $$;
 
-SELECT plan(61);
+SELECT plan(76);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -102,12 +102,16 @@ SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'),
   'anonymous guest can see a privacy-level-0 person'
 );
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), '0900000001', 'anonymous guest sees level-0 phone');
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), 'public-root@example.test', 'anonymous guest sees level-0 email');
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), 'public-root-zalo', 'anonymous guest sees level-0 zalo');
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), 'https://example.test/public-root', 'anonymous guest sees level-0 facebook');
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), '1 Test Lane', 'anonymous guest sees level-0 address');
-SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), 'public notes', 'anonymous guest sees level-0 notes');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'anonymous level-0 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'anonymous level-0 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'anonymous level-0 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), NULL::TEXT, 'anonymous level-0 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), NULL::TEXT, 'anonymous level-0 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), NULL::TEXT, 'anonymous level-0 notes are masked');
+SELECT ok(
+  NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003'),
+  'anonymous guest cannot see a privacy-level-1 person'
+);
 SELECT ok(
   NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'anonymous guest cannot see a privacy-level-2 person'
@@ -193,8 +197,15 @@ SELECT ok(
   $sql$),
   'unverified user cannot read sensitive columns from the base people table'
 );
+SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003'), 'unverified user cannot see privacy-level-1 people');
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'unverified user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'unverified user retains guest visibility');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'unverified level-0 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'unverified level-0 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'unverified level-0 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), NULL::TEXT, 'unverified level-0 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), NULL::TEXT, 'unverified level-0 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), NULL::TEXT, 'unverified level-0 notes are masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'unverified level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'unverified level-2 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'unverified level-2 zalo is masked');
@@ -214,8 +225,15 @@ SELECT ok(
   $sql$),
   'suspended user cannot read sensitive columns from the base people table'
 );
+SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003'), 'suspended user cannot see privacy-level-1 people');
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'suspended user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'suspended user retains guest visibility');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'suspended level-0 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'suspended level-0 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'suspended level-0 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), NULL::TEXT, 'suspended level-0 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), NULL::TEXT, 'suspended level-0 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), NULL::TEXT, 'suspended level-0 notes are masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'suspended level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'suspended level-2 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'suspended level-2 zalo is masked');
