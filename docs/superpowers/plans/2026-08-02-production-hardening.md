@@ -98,7 +98,7 @@ Routes kiểm tra same-origin, cookie session, admin active và re-auth đúng e
 - Cài Vitest, RTL, jest-dom, user-event, jsdom, Playwright và Supabase CLI; commit lockfile.
 - Tạo `vitest.config.ts`, `src/test/setup.ts`, `playwright.config.ts`, `supabase/config.toml`.
 - Dựng canonical migration chain và seed deterministic cho anon/viewer/editor/admin.
-- Viết năm pgTAP contract suites trước hardening, tổng 260 TAP assertions: `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (20), `004_admin_operations.sql` (13), và `005_table_lockdown.sql` (72) để khóa ma trận direct CRUD trên các base table.
+- Viết năm pgTAP contract suites trước hardening, tổng 266 TAP assertions: `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (26), `004_admin_operations.sql` (13), và `005_table_lockdown.sql` (72) để khóa ma trận direct CRUD trên các base table.
 - Chứng minh test privilege escalation, level-2 masking và scoped editor fail trước patch.
 - Chạy `pnpm db:start`, `pnpm db:reset`, `pnpm test:db`; reset sạch không migration error.
 

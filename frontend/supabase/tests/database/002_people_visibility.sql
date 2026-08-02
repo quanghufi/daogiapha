@@ -169,9 +169,13 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
   level_zero_sensitive JSONB;
+  level_zero_life JSONB;
   level_two_sensitive JSONB;
 BEGIN
   level_zero_sensitive := pg_temp.visible_person_sensitive(
+    '10000000-0000-0000-0000-000000000001'
+  );
+  level_zero_life := pg_temp.visible_person_life_fields(
     '10000000-0000-0000-0000-000000000001'
   );
   level_two_sensitive := pg_temp.visible_person_sensitive(
@@ -181,8 +185,19 @@ BEGIN
   RETURN COALESCE(
     pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001')
     AND pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001')
+    AND pg_temp.relationship_projection_matches(
+      ARRAY['40000000-0000-0000-0000-000000000001'::UUID],
+      ARRAY[]::UUID[]
+    )
     AND NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003')
     AND NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004')
+    AND (level_zero_life->>'birth_date') = '1940-01-15'
+    AND (level_zero_life->>'birth_year') = '1940'
+    AND (level_zero_life->>'birth_place') = 'Test Village'
+    AND (level_zero_life->>'death_date') = '2020-08-20'
+    AND (level_zero_life->>'death_year') = '2020'
+    AND (level_zero_life->>'death_place') = 'Test City'
+    AND (level_zero_life->>'death_lunar') = '02/07'
     AND (level_zero_sensitive->>'phone') IS NULL
     AND (level_zero_sensitive->>'email') IS NULL
     AND (level_zero_sensitive->>'zalo') IS NULL
@@ -197,6 +212,9 @@ BEGIN
     AND (level_two_sensitive->>'notes') IS NULL,
     false
   );
+EXCEPTION
+  WHEN undefined_column OR undefined_table THEN
+    RETURN false;
 END;
 $$;
 

@@ -28,7 +28,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(20);
+SELECT plan(26);
 
 SELECT ok(
   public.is_person_in_subtree(
@@ -192,6 +192,17 @@ SELECT ok(
   'secure update rejects a scoped editor outside the subtree'
 );
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.create_child_person(
+      '{"handle":"test-scoped-unanchored-child","display_name":"Scoped Unanchored Child","gender":1,"generation":4}'::jsonb,
+      NULL,
+      NULL
+    )
+  $sql$),
+  'scoped editor cannot create a child without a parent anchor'
+);
+
 SELECT lives_ok(
   $sql$
     SELECT public.create_child_person(
@@ -339,6 +350,64 @@ SELECT results_eq(
   'create_spouse_person persists the in-scope spouse relationship'
 );
 SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.create_spouse_person(
+      '{"handle":"test-scoped-outside-anchor-spouse","display_name":"Scoped Outside-anchor Spouse","gender":2,"generation":1}'::jsonb,
+      '10000000-0000-0000-0000-000000000005'
+    )
+  $sql$),
+  'scoped editor cannot create a spouse through an outside anchor'
+);
+
+SELECT lives_ok(
+  $sql$
+    SELECT public.link_existing_spouse(
+      '12000000-0000-0000-0000-000000000302',
+      '12000000-0000-0000-0000-000000000301'
+    )
+  $sql$,
+  'scoped editor can link two existing people inside the subtree as spouses'
+);
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT father_id, mother_id
+    FROM public.families
+    WHERE father_id = '12000000-0000-0000-0000-000000000302'
+      AND mother_id = '12000000-0000-0000-0000-000000000301'
+  $sql$,
+  $sql$
+    VALUES (
+      '12000000-0000-0000-0000-000000000302'::uuid,
+      '12000000-0000-0000-0000-000000000301'::uuid
+    )
+  $sql$,
+  'link_existing_spouse persists the in-scope spouse relationship'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_spouse(
+      '12000000-0000-0000-0000-000000000301',
+      '10000000-0000-0000-0000-000000000005'
+    )
+  $sql$),
+  'scoped editor cannot link an outside spouse to an in-scope anchor'
+);
+
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.link_existing_spouse(
+      '10000000-0000-0000-0000-000000000005',
+      '12000000-0000-0000-0000-000000000301'
+    )
+  $sql$),
+  'scoped editor cannot link an in-scope spouse through an outside anchor'
+);
 
 SELECT lives_ok(
   $sql$
