@@ -15,7 +15,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(5);
+SELECT plan(6);
 
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 SET LOCAL request.jwt.claim.role = 'authenticated';
@@ -68,9 +68,24 @@ WHERE user_id = '20000000-0000-0000-0000-000000000001';
 SET LOCAL ROLE authenticated;
 
 SELECT lives_ok(
-  $sql$SELECT public.update_own_profile('Viewer Test', NULL, NULL)$sql$,
+  $sql$SELECT public.update_own_profile('Viewer Test via RPC', NULL, NULL)$sql$,
   'viewer can change allowlisted display fields through update_own_profile'
 );
+
+RESET ROLE;
+SELECT is(
+  (
+    SELECT full_name
+    FROM public.profiles
+    WHERE user_id = '20000000-0000-0000-0000-000000000001'
+  ),
+  'Viewer Test via RPC',
+  'update_own_profile persists the viewer full name'
+);
+UPDATE public.profiles
+SET full_name = 'Viewer Test'
+WHERE user_id = '20000000-0000-0000-0000-000000000001';
+SET LOCAL ROLE authenticated;
 
 SELECT ok(
   pg_temp.security_rejected($sql$

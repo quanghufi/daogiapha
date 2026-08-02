@@ -15,7 +15,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(8);
+SELECT plan(10);
 
 SELECT ok(
   public.is_person_in_subtree(
@@ -66,6 +66,21 @@ SELECT lives_ok(
   'scoped editor can update a person inside the subtree through the secure RPC'
 );
 
+RESET ROLE;
+SELECT is(
+  (
+    SELECT occupation
+    FROM public.people
+    WHERE id = '10000000-0000-0000-0000-000000000004'
+  ),
+  'allowed subtree edit',
+  'secure update persists the scoped editor change inside the subtree'
+);
+UPDATE public.people
+SET occupation = 'Teacher'
+WHERE id = '10000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+
 SELECT ok(
   pg_temp.security_rejected($sql$
     SELECT public.update_person_secure(
@@ -86,6 +101,31 @@ SELECT lives_ok(
   $sql$,
   'scoped editor can create an anchored child with only one known parent'
 );
+
+RESET ROLE;
+SELECT results_eq(
+  $sql$
+    SELECT
+      person.handle::text,
+      person.display_name::text,
+      family.father_id,
+      family.mother_id
+    FROM public.people AS person
+    JOIN public.children AS child ON child.person_id = person.id
+    JOIN public.families AS family ON family.id = child.family_id
+    WHERE person.handle = 'test-scoped-child'
+  $sql$,
+  $sql$
+    VALUES (
+      'test-scoped-child'::text,
+      'Scoped Child'::text,
+      '10000000-0000-0000-0000-000000000004'::uuid,
+      NULL::uuid
+    )
+  $sql$,
+  'create_child_person persists the child and its single-parent relationship'
+);
+SET LOCAL ROLE authenticated;
 
 SELECT ok(
   pg_temp.security_rejected($sql$
