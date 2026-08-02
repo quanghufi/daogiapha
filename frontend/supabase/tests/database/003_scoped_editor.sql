@@ -334,12 +334,15 @@ SELECT results_eq(
 );
 SET LOCAL ROLE authenticated;
 
+-- Scope-denial probes use gender-compatible, unrelated people and fresh
+-- relationship pairs so rejection cannot be attributed to duplicate, cycle,
+-- or gender-domain validation instead of authorization.
 SELECT ok(
   pg_temp.security_rejected($sql$
     SELECT public.create_child_person(
       '{"handle":"test-scoped-mixed-anchor-child","display_name":"Scoped Mixed-anchor Child","gender":1,"generation":5}'::jsonb,
       '10000000-0000-0000-0000-000000000004',
-      '10000000-0000-0000-0000-000000000005'
+      '12000000-0000-0000-0000-000000000304'
     )
   $sql$),
   'scoped editor cannot create a child with one in-scope and one outside parent'
@@ -450,11 +453,11 @@ SELECT ok(
   pg_temp.security_rejected($sql$
     SELECT public.link_existing_child(
       '40000000-0000-0000-0000-000000000001',
-      '12000000-0000-0000-0000-000000000302',
+      '12000000-0000-0000-0000-000000000304',
       9
     )
   $sql$),
-  'scoped editor cannot link an in-scope child to an outside family'
+  'scoped editor cannot link a standalone outside child to an outside family'
 );
 
 SELECT lives_ok(
