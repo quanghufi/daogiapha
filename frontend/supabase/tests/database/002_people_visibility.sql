@@ -71,7 +71,7 @@ BEGIN
 
   EXECUTE (
     'SELECT EXISTS ('
-      || 'SELECT 1 FROM public.people_visible '
+      || 'SELECT 1 FROM public.people_visible AS person '
       || 'WHERE id = $1 '
       || 'AND display_name IS NOT NULL '
       || 'AND gender IS NOT NULL '
@@ -81,13 +81,84 @@ BEGIN
       || 'AND is_living IS NOT NULL '
       || 'AND hometown IS NOT NULL '
       || 'AND occupation IS NOT NULL '
-      || 'AND biography IS NOT NULL'
+      || 'AND biography IS NOT NULL '
+      || 'AND to_jsonb(person) ?& '
+      || 'ARRAY[''first_name'', ''surname'', ''birth_date'', ''birth_year'', '
+      || '''birth_place'', ''death_date'', ''death_year'', ''death_place'', '
+      || '''death_lunar'', ''hometown'', ''occupation'', ''biography'']'
       || ')'
   )
   INTO fields_present
   USING target_id;
 
   RETURN fields_present;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.basic_relationships_present(target_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  relationships_present BOOLEAN;
+BEGIN
+  IF to_regclass('public.families_visible') IS NULL
+     OR to_regclass('public.children_visible') IS NULL THEN
+    RETURN false;
+  END IF;
+
+  EXECUTE (
+    'SELECT '
+      || 'EXISTS ('
+      || 'SELECT 1 FROM public.families_visible AS family '
+      || 'WHERE family.father_id = $1 OR family.mother_id = $1'
+      || ') '
+      || 'OR EXISTS ('
+      || 'SELECT 1 FROM public.children_visible AS child '
+      || 'WHERE child.person_id = $1'
+      || ')'
+  )
+  INTO relationships_present
+  USING target_id;
+
+  RETURN relationships_present;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.guest_privacy_contract()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  level_zero_sensitive JSONB;
+  level_two_sensitive JSONB;
+BEGIN
+  level_zero_sensitive := pg_temp.visible_person_sensitive(
+    '10000000-0000-0000-0000-000000000001'
+  );
+  level_two_sensitive := pg_temp.visible_person_sensitive(
+    '10000000-0000-0000-0000-000000000004'
+  );
+
+  RETURN COALESCE(
+    pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001')
+    AND pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001')
+    AND NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003')
+    AND NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004')
+    AND (level_zero_sensitive->>'phone') IS NULL
+    AND (level_zero_sensitive->>'email') IS NULL
+    AND (level_zero_sensitive->>'zalo') IS NULL
+    AND (level_zero_sensitive->>'facebook') IS NULL
+    AND (level_zero_sensitive->>'address') IS NULL
+    AND (level_zero_sensitive->>'notes') IS NULL
+    AND (level_two_sensitive->>'phone') IS NULL
+    AND (level_two_sensitive->>'email') IS NULL
+    AND (level_two_sensitive->>'zalo') IS NULL
+    AND (level_two_sensitive->>'facebook') IS NULL
+    AND (level_two_sensitive->>'address') IS NULL
+    AND (level_two_sensitive->>'notes') IS NULL,
+    false
+  );
 END;
 $$;
 
@@ -117,7 +188,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(109);
+SELECT plan(124);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -138,6 +209,10 @@ SELECT ok(
 SELECT ok(
   pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001'),
   'anonymous guest sees complete basic fields for a privacy-level-0 person'
+);
+SELECT ok(
+  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000001'),
+  'anonymous guest sees public family relationships for a privacy-level-0 person'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'anonymous level-0 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'anonymous level-0 email is masked');
@@ -193,6 +268,10 @@ SELECT ok(
   pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000004'),
   'verified viewer sees complete basic fields for a privacy-level-2 person'
 );
+SELECT ok(
+  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
+  'verified viewer sees family relationships for a privacy-level-2 person'
+);
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'viewer level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'viewer level-2 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'viewer level-2 zalo is masked');
@@ -211,6 +290,10 @@ SELECT ok(
 SELECT ok(
   pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000004'),
   'linked viewer sees complete basic fields for their privacy-level-2 person'
+);
+SELECT ok(
+  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
+  'linked viewer sees family relationships for their privacy-level-2 person'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), '0900000004', 'linked viewer sees their phone');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), 'linked-private@example.test', 'linked viewer sees their email');
@@ -244,6 +327,25 @@ WHERE id = '10000000-0000-0000-0000-000000000004';
 
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
 SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
+  'scoped editor can see an in-subtree privacy-level-2 person'
+);
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000004'),
+  'scoped editor sees complete basic fields for an in-subtree privacy-level-2 person'
+);
+SELECT ok(
+  pg_temp.basic_relationships_present('10000000-0000-0000-0000-000000000004'),
+  'scoped editor sees family relationships for an in-subtree privacy-level-2 person'
+);
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), '0900000004', 'scoped editor sees in-subtree level-2 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), 'linked-private@example.test', 'scoped editor sees in-subtree level-2 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), 'linked-private-zalo', 'scoped editor sees in-subtree level-2 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'facebook'), 'https://example.test/linked-private', 'scoped editor sees in-subtree level-2 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), '4 Test Lane', 'scoped editor sees in-subtree level-2 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), 'private linked notes', 'scoped editor sees in-subtree level-2 notes');
 
 SELECT ok(
   pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000005'),
@@ -287,8 +389,36 @@ SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-00000000000
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'notes'), 'outside private notes', 'admin sees level-2 notes');
 
 RESET ROLE;
--- As postgres, temporarily self-link both inactive fixtures to person 4. Their
--- inactive status must override the link; the outer transaction rolls this back.
+
+-- As postgres, temporarily deactivate otherwise privileged fixtures. Each
+-- keeps its scoped/global/admin authority shape so inactive status is the only
+-- reason it falls back to guest privacy. The outer transaction rolls this back.
+UPDATE public.profiles
+SET role = 'editor',
+    linked_person = NULL,
+    edit_root_person_id = '10000000-0000-0000-0000-000000000003',
+    is_verified = false,
+    is_suspended = false
+WHERE user_id = '20000000-0000-0000-0000-000000000003';
+
+UPDATE public.profiles
+SET role = 'editor',
+    linked_person = NULL,
+    edit_root_person_id = NULL,
+    is_verified = false,
+    is_suspended = false
+WHERE user_id = '20000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET role = 'admin',
+    linked_person = NULL,
+    edit_root_person_id = NULL,
+    is_verified = true,
+    is_suspended = true
+WHERE user_id = '20000000-0000-0000-0000-000000000005';
+
+-- Also self-link both inactive viewer fixtures to person 4. Inactive status
+-- must override the link; this setup is covered by the same outer rollback.
 UPDATE public.profiles
 SET linked_person = '10000000-0000-0000-0000-000000000004'
 WHERE user_id IN (
@@ -296,6 +426,33 @@ WHERE user_id IN (
   '20000000-0000-0000-0000-000000000007'
 );
 
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.guest_privacy_contract(),
+  'unverified scoped editor is reduced to the guest privacy contract'
+);
+
+RESET ROLE;
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.guest_privacy_contract(),
+  'unverified global editor is reduced to the guest privacy contract'
+);
+
+RESET ROLE;
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.guest_privacy_contract(),
+  'suspended admin is reduced to the guest privacy contract'
+);
+
+RESET ROLE;
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000006';
 SET LOCAL ROLE authenticated;
 
