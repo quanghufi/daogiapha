@@ -7,15 +7,22 @@ RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
 DECLARE
-  source_relation TEXT;
   snapshot JSONB;
 BEGIN
-  source_relation := CASE
-    WHEN to_regclass('public.people_visible') IS NULL THEN 'public.people'
-    ELSE 'public.people_visible'
-  END;
+  -- Keep projection assertions on the hardened view. A missing view must never
+  -- make the test read sensitive columns from the base table.
+  IF to_regclass('public.people_visible') IS NULL THEN
+    RETURN jsonb_build_object(
+      'phone', '__people_visible_missing__',
+      'email', '__people_visible_missing__',
+      'zalo', '__people_visible_missing__',
+      'facebook', '__people_visible_missing__',
+      'address', '__people_visible_missing__',
+      'notes', '__people_visible_missing__'
+    );
+  END IF;
 
-  EXECUTE format(
+  EXECUTE (
     'SELECT jsonb_build_object('
       || '''phone'', phone, '
       || '''email'', email, '
@@ -23,8 +30,7 @@ BEGIN
       || '''facebook'', facebook, '
       || '''address'', address, '
       || '''notes'', notes) '
-      || 'FROM %s WHERE id = $1',
-    source_relation
+      || 'FROM public.people_visible WHERE id = $1'
   )
   INTO snapshot
   USING target_id;
@@ -38,18 +44,13 @@ RETURNS BOOLEAN
 LANGUAGE plpgsql
 AS $$
 DECLARE
-  source_relation TEXT;
   visible BOOLEAN;
 BEGIN
-  source_relation := CASE
-    WHEN to_regclass('public.people_visible') IS NULL THEN 'public.people'
-    ELSE 'public.people_visible'
-  END;
+  IF to_regclass('public.people_visible') IS NULL THEN
+    RETURN NULL;
+  END IF;
 
-  EXECUTE format(
-    'SELECT EXISTS (SELECT 1 FROM %s WHERE id = $1)',
-    source_relation
-  )
+  EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.people_visible WHERE id = $1)'
   INTO visible
   USING target_id;
 
@@ -61,21 +62,42 @@ CREATE OR REPLACE FUNCTION pg_temp.security_rejected(command TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  caught_sqlstate TEXT;
+  caught_message TEXT;
 BEGIN
   EXECUTE command;
   RETURN false;
 EXCEPTION
   WHEN OTHERS THEN
-    RETURN SQLSTATE IN ('42501', 'P0001');
+    GET STACKED DIAGNOSTICS
+      caught_sqlstate = RETURNED_SQLSTATE,
+      caught_message = MESSAGE_TEXT;
+
+    -- P0001 also covers input validation. Match authorization phrases rather
+    -- than loose tokens such as "role", so unrelated validation stays visible.
+    RETURN caught_sqlstate = '42501'
+      OR (
+        caught_sqlstate = 'P0001'
+        AND caught_message ~* '(not[[:space:]]+authori[sz]ed|unauthori[sz]ed|authori[sz]ation[[:space:]]+required|authentication[[:space:]]+required|not[[:space:]]+authenticated|permission[[:space:]]+denied|insufficient[[:space:]]+permission|access[[:space:]]+(denied|forbidden)|forbidden|role[[:space:]]+required|requires?[[:space:]].*role|outside[[:space:]].*(scope|subtree)|out[[:space:]]+of[[:space:]]+scope|not[[:space:]]+in[[:space:]].*subtree|active[[:space:]].*member[[:space:]]+required|not[[:space:]]+an?[[:space:]]+active[[:space:]]+member|member[[:space:]]+(state|status)|unverified|(must[[:space:]]+be|is[[:space:]]+not)[[:space:]]+verified|verification[[:space:]]+required|suspended|inactive[[:space:]]+(member|account))'
+      );
 END;
 $$;
 
-SELECT plan(21);
+SELECT plan(43);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
 SET LOCAL ROLE anon;
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT phone, email, zalo, facebook, address, notes
+    FROM public.people
+    WHERE id = '10000000-0000-0000-0000-000000000004'
+  $sql$),
+  'anonymous guest cannot read sensitive columns from the base people table'
+);
 SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'),
   'anonymous guest can see a privacy-level-0 person'
@@ -84,12 +106,26 @@ SELECT ok(
   NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'anonymous guest cannot see a privacy-level-2 person'
 );
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'anonymous level-2 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'anonymous level-2 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'anonymous level-2 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'facebook'), NULL::TEXT, 'anonymous level-2 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), NULL::TEXT, 'anonymous level-2 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), NULL::TEXT, 'anonymous level-2 notes are masked');
 
 RESET ROLE;
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 SET LOCAL request.jwt.claim.role = 'authenticated';
 SET LOCAL ROLE authenticated;
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT phone, email, zalo, facebook, address, notes
+    FROM public.people
+    WHERE id = '10000000-0000-0000-0000-000000000004'
+  $sql$),
+  'verified viewer cannot read sensitive columns from the base people table'
+);
 SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'verified viewer can see basic fields for a privacy-level-2 person'
@@ -131,15 +167,43 @@ WHERE id = '10000000-0000-0000-0000-000000000004';
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000006';
 SET LOCAL ROLE authenticated;
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT phone, email, zalo, facebook, address, notes
+    FROM public.people
+    WHERE id = '10000000-0000-0000-0000-000000000004'
+  $sql$),
+  'unverified user cannot read sensitive columns from the base people table'
+);
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'unverified user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'unverified user retains guest visibility');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'unverified level-2 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'unverified level-2 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'unverified level-2 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'facebook'), NULL::TEXT, 'unverified level-2 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), NULL::TEXT, 'unverified level-2 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), NULL::TEXT, 'unverified level-2 notes are masked');
 
 RESET ROLE;
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000007';
 SET LOCAL ROLE authenticated;
 
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT phone, email, zalo, facebook, address, notes
+    FROM public.people
+    WHERE id = '10000000-0000-0000-0000-000000000004'
+  $sql$),
+  'suspended user cannot read sensitive columns from the base people table'
+);
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'suspended user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'suspended user retains guest visibility');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'suspended level-2 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'suspended level-2 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'suspended level-2 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'facebook'), NULL::TEXT, 'suspended level-2 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), NULL::TEXT, 'suspended level-2 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), NULL::TEXT, 'suspended level-2 notes are masked');
 
 SELECT * FROM finish();
 ROLLBACK;

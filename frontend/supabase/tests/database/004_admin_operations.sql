@@ -6,12 +6,25 @@ CREATE OR REPLACE FUNCTION pg_temp.security_rejected(command TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  caught_sqlstate TEXT;
+  caught_message TEXT;
 BEGIN
   EXECUTE command;
   RETURN false;
 EXCEPTION
   WHEN OTHERS THEN
-    RETURN SQLSTATE IN ('42501', 'P0001');
+    GET STACKED DIAGNOSTICS
+      caught_sqlstate = RETURNED_SQLSTATE,
+      caught_message = MESSAGE_TEXT;
+
+    -- P0001 also covers input validation. Match authorization phrases rather
+    -- than loose tokens such as "role", so unrelated validation stays visible.
+    RETURN caught_sqlstate = '42501'
+      OR (
+        caught_sqlstate = 'P0001'
+        AND caught_message ~* '(not[[:space:]]+authori[sz]ed|unauthori[sz]ed|authori[sz]ation[[:space:]]+required|authentication[[:space:]]+required|not[[:space:]]+authenticated|permission[[:space:]]+denied|insufficient[[:space:]]+permission|access[[:space:]]+(denied|forbidden)|forbidden|role[[:space:]]+required|requires?[[:space:]].*role|outside[[:space:]].*(scope|subtree)|out[[:space:]]+of[[:space:]]+scope|not[[:space:]]+in[[:space:]].*subtree|active[[:space:]].*member[[:space:]]+required|not[[:space:]]+an?[[:space:]]+active[[:space:]]+member|member[[:space:]]+(state|status)|unverified|(must[[:space:]]+be|is[[:space:]]+not)[[:space:]]+verified|verification[[:space:]]+required|suspended|inactive[[:space:]]+(member|account))'
+      );
 END;
 $$;
 

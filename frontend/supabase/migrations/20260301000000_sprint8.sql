@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SPRINT 8 MIGRATION: Security, Verification, Documents, Settings
--- Run in Supabase SQL Editor after sprint75-migration.sql
+-- Applied in filename order by the canonical Supabase migration chain.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ═══ 1. PROFILES: Verification & Suspension Columns ═══
@@ -186,5 +186,4 @@ INSERT INTO clan_settings (key, value, description) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- ═══ 7. STORAGE: Documents Bucket ═══
--- Run this separately in Supabase Dashboard > Storage or via:
--- INSERT INTO storage.buckets (id, name, public) VALUES ('documents', 'documents', true);
+-- Local reset creates the documents bucket through the canonical seed fixture.

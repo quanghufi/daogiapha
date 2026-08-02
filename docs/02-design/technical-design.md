@@ -107,16 +107,16 @@ status: approved
 
 ### 3.0 Migration Strategy
 
-> **Core tables** (people, families, children, profiles, contributions, events, media) are defined in
-> `frontend/supabase/database-setup.sql`.
+> The ordered files in `frontend/supabase/migrations/` are the only canonical schema history. Every
+> schema change must be added there as a new timestamped, forward-only migration.
 >
-> **v1.1 tables** (achievements, fund_transactions, scholarships, clan_articles) MUST be created in a
-> separate migration file: `frontend/supabase/sprint6-migration.sql`.
+> For local development, run `pnpm db:start` and `pnpm db:reset` from `frontend/`. Reset applies the
+> canonical migration chain in order and then loads deterministic fixtures from
+> `frontend/supabase/seed.sql`.
 >
-> **v1.2 tables** (cau_duong_pools, cau_duong_assignments) are in a separate file:
-> `frontend/supabase/cau-duong-migration.sql`.
->
-> See [SPRINT-PLAN.md](../04-build/SPRINT-PLAN.md) Sprint 6-7 > Migration Strategy for details.
+> `frontend/supabase/legacy/` is retained only for historical traceability and is never an input to
+> local reset, CI, or deployment. Never run legacy SQL or `pnpm db:reset` against production;
+> production uses the reviewed forward-only migration workflow.
 
 ### 3.1 Entity Relationship Diagram (ERD)
 

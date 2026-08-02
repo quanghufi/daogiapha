@@ -355,7 +355,7 @@ INSERT INTO children (family_id, person_id, sort_order) VALUES
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Sprint 6: Culture & Community Features Migration
 -- Tables: achievements, fund_transactions, scholarships, clan_articles
--- Run this in Supabase SQL Editor after Sprint 5
+-- This section is part of the ordered canonical baseline; do not apply separately.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- 1. Achievements (Vinh danh thành tích)
@@ -769,11 +769,10 @@ CREATE POLICY "Branch editors can update their subtree" ON people
 -- (No change: existing "Admins and editors can insert people" policy covers this)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Supabase Storage Setup for AncestorTree
--- Run this in Supabase SQL Editor or Dashboard → Storage
+-- Policies are applied by this canonical baseline; local bucket rows come from seed.sql.
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- 1. Create the 'media' storage bucket (public access for reading)
--- Note: This is typically done via Supabase Dashboard → Storage → New Bucket
+-- 1. Expected 'media' storage bucket configuration
 -- Settings:
 --   Name: media
 --   Public: true

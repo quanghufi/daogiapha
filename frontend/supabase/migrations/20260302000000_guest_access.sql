@@ -1,13 +1,10 @@
--- Canonical guest access migration.
--- Historical source order:
---   1. guest-viewer-access-migration.sql
---   2. clan-settings-public-read-migration.sql
---   3. update-storage-bucket.sql
+-- Canonical guest access migration consolidating the historical guest-read and
+-- media-bucket hotfixes.
 
 -- ============================================================================
 -- Guest viewer access hotfix
 -- Allow anonymous users to read active clan documents (viewer pages)
--- Run after sprint8-migration.sql
+-- Applied after earlier canonical migrations by filename order.
 -- ============================================================================
 
 -- Replace authenticated-only read policy with public read for active documents
@@ -20,7 +17,7 @@ CREATE POLICY "Anyone can read active documents" ON clan_documents
 -- ============================================================================
 -- Guest clan settings access hotfix
 -- Allow anonymous users to read public clan metadata like name and motto
--- Run after sprint8-migration.sql
+-- Applied after earlier canonical migrations by filename order.
 -- ============================================================================
 
 DROP POLICY IF EXISTS "Anyone authenticated can read settings" ON clan_settings;
@@ -31,7 +28,7 @@ CREATE POLICY "Anyone can read clan settings" ON clan_settings
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Update 'media' bucket: allow PDF uploads + increase size limit to 100MB
--- Run this in Supabase SQL Editor (Dashboard → SQL Editor → New Query)
+-- Applied as part of this canonical migration.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 UPDATE storage.buckets

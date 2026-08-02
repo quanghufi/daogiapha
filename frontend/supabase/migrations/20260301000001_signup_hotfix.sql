@@ -1,6 +1,5 @@
 -- Signup hotfix for: "Database error saving new user"
--- Run this in Supabase SQL Editor.
--- Safe to run multiple times.
+-- Applied in filename order by the canonical Supabase migration chain.
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
