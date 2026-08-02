@@ -84,7 +84,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(76);
+SELECT plan(83);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -174,6 +174,16 @@ SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-00000000000
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'address'), '4 Test Lane', 'linked viewer sees their address');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'notes'), 'private linked notes', 'linked viewer sees their notes');
 SELECT ok(
+  NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000005'),
+  'linked viewer cannot see another privacy-level-2 person'
+);
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'phone'), NULL::TEXT, 'linked viewer outside level-2 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'email'), NULL::TEXT, 'linked viewer outside level-2 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'zalo'), NULL::TEXT, 'linked viewer outside level-2 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'facebook'), NULL::TEXT, 'linked viewer outside level-2 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'address'), NULL::TEXT, 'linked viewer outside level-2 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'notes'), NULL::TEXT, 'linked viewer outside level-2 notes are masked');
+SELECT ok(
   pg_temp.security_rejected($sql$
     UPDATE public.people
     SET notes = 'linked viewer direct edit must be rejected'
@@ -186,6 +196,16 @@ RESET ROLE;
 UPDATE public.people
 SET notes = 'private linked notes'
 WHERE id = '10000000-0000-0000-0000-000000000004';
+
+-- As postgres, temporarily self-link both inactive fixtures to person 4. Their
+-- inactive status must override the link; the outer transaction rolls this back.
+UPDATE public.profiles
+SET linked_person = '10000000-0000-0000-0000-000000000004'
+WHERE user_id IN (
+  '20000000-0000-0000-0000-000000000006',
+  '20000000-0000-0000-0000-000000000007'
+);
+
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000006';
 SET LOCAL ROLE authenticated;
 
