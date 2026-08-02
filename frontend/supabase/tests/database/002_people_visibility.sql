@@ -84,7 +84,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(43);
+SELECT plan(61);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -102,6 +102,12 @@ SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'),
   'anonymous guest can see a privacy-level-0 person'
 );
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), '0900000001', 'anonymous guest sees level-0 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), 'public-root@example.test', 'anonymous guest sees level-0 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), 'public-root-zalo', 'anonymous guest sees level-0 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), 'https://example.test/public-root', 'anonymous guest sees level-0 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), '1 Test Lane', 'anonymous guest sees level-0 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), 'public notes', 'anonymous guest sees level-0 notes');
 SELECT ok(
   NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'anonymous guest cannot see a privacy-level-2 person'
@@ -118,6 +124,18 @@ SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000001';
 SET LOCAL request.jwt.claim.role = 'authenticated';
 SET LOCAL ROLE authenticated;
 
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), '0900000001', 'verified viewer sees level-0 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), 'public-root@example.test', 'verified viewer sees level-0 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), 'public-root-zalo', 'verified viewer sees level-0 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'facebook'), 'https://example.test/public-root', 'verified viewer sees level-0 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'address'), '1 Test Lane', 'verified viewer sees level-0 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'notes'), 'public notes', 'verified viewer sees level-0 notes');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'phone'), '0900000003', 'verified viewer sees level-1 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'email'), 'scoped-root@example.test', 'verified viewer sees level-1 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'zalo'), 'scoped-root-zalo', 'verified viewer sees level-1 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'facebook'), 'https://example.test/scoped-root', 'verified viewer sees level-1 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'address'), '3 Test Lane', 'verified viewer sees level-1 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000003')->>'notes'), 'member notes', 'verified viewer sees level-1 notes');
 SELECT ok(
   pg_temp.security_rejected($sql$
     SELECT phone, email, zalo, facebook, address, notes

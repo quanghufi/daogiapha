@@ -769,15 +769,39 @@ CREATE POLICY "Branch editors can update their subtree" ON people
 -- (No change: existing "Admins and editors can insert people" policy covers this)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Supabase Storage Setup for AncestorTree
--- Policies are applied by this canonical baseline; local bucket rows come from seed.sql.
+-- Bucket rows and policies are applied by this canonical baseline.
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- 1. Expected 'media' storage bucket configuration
--- Settings:
---   Name: media
---   Public: true
---   File size limit: 5MB (5242880 bytes)
---   Allowed MIME types: image/jpeg, image/png, image/webp, image/gif
+-- 1. Provision storage buckets before policies reference them. Media preserves
+-- the legacy public 5 MB image configuration here; the later guest-access
+-- migration expands it to the final 100 MB image/PDF configuration.
+INSERT INTO storage.buckets (
+  id,
+  name,
+  public,
+  file_size_limit,
+  allowed_mime_types
+)
+VALUES
+  (
+    'media',
+    'media',
+    true,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+  ),
+  (
+    'documents',
+    'documents',
+    true,
+    104857600,
+    ARRAY['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+  )
+ON CONFLICT (id) DO UPDATE SET
+  name = EXCLUDED.name,
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 -- 2. Storage RLS policies
 
