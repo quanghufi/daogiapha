@@ -28,7 +28,26 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(40);
+SELECT plan(56);
+
+-- Assert ACLs directly so row-level policies cannot make a leaked base-table
+-- grant look safe for privileged application clients.
+SELECT ok(NOT has_table_privilege('authenticated', 'public.people', 'SELECT'), 'authenticated has no SELECT grant on people');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.people', 'INSERT'), 'authenticated has no INSERT grant on people');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.people', 'UPDATE'), 'authenticated has no UPDATE grant on people');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.people', 'DELETE'), 'authenticated has no DELETE grant on people');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.profiles', 'SELECT'), 'authenticated has no SELECT grant on profiles');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.profiles', 'INSERT'), 'authenticated has no INSERT grant on profiles');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.profiles', 'UPDATE'), 'authenticated has no UPDATE grant on profiles');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.profiles', 'DELETE'), 'authenticated has no DELETE grant on profiles');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.families', 'SELECT'), 'authenticated has no SELECT grant on families');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.families', 'INSERT'), 'authenticated has no INSERT grant on families');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.families', 'UPDATE'), 'authenticated has no UPDATE grant on families');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.families', 'DELETE'), 'authenticated has no DELETE grant on families');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.children', 'SELECT'), 'authenticated has no SELECT grant on children');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.children', 'INSERT'), 'authenticated has no INSERT grant on children');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.children', 'UPDATE'), 'authenticated has no UPDATE grant on children');
+SELECT ok(NOT has_table_privilege('authenticated', 'public.children', 'DELETE'), 'authenticated has no DELETE grant on children');
 
 -- Reserve valid auth identities for the direct profile INSERT probes. The auth
 -- trigger creates profiles, so remove those generated rows before assuming a

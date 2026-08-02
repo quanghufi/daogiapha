@@ -58,6 +58,39 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.basic_person_fields_present(target_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  fields_present BOOLEAN;
+BEGIN
+  IF to_regclass('public.people_visible') IS NULL THEN
+    RETURN false;
+  END IF;
+
+  EXECUTE (
+    'SELECT EXISTS ('
+      || 'SELECT 1 FROM public.people_visible '
+      || 'WHERE id = $1 '
+      || 'AND display_name IS NOT NULL '
+      || 'AND gender IS NOT NULL '
+      || 'AND generation IS NOT NULL '
+      || 'AND chi IS NOT NULL '
+      || 'AND birth_year IS NOT NULL '
+      || 'AND is_living IS NOT NULL '
+      || 'AND hometown IS NOT NULL '
+      || 'AND occupation IS NOT NULL '
+      || 'AND biography IS NOT NULL'
+      || ')'
+  )
+  INTO fields_present
+  USING target_id;
+
+  RETURN fields_present;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.security_rejected(command TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -84,7 +117,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(83);
+SELECT plan(109);
 
 SET LOCAL request.jwt.claim.sub = '';
 SET LOCAL request.jwt.claim.role = 'anon';
@@ -101,6 +134,10 @@ SELECT ok(
 SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'),
   'anonymous guest can see a privacy-level-0 person'
+);
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001'),
+  'anonymous guest sees complete basic fields for a privacy-level-0 person'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'anonymous level-0 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'anonymous level-0 email is masked');
@@ -152,6 +189,10 @@ SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'verified viewer can see basic fields for a privacy-level-2 person'
 );
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000004'),
+  'verified viewer sees complete basic fields for a privacy-level-2 person'
+);
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), NULL::TEXT, 'viewer level-2 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), NULL::TEXT, 'viewer level-2 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'zalo'), NULL::TEXT, 'viewer level-2 zalo is masked');
@@ -166,6 +207,10 @@ SET LOCAL ROLE authenticated;
 SELECT ok(
   pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'),
   'linked viewer can see their privacy-level-2 person'
+);
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000004'),
+  'linked viewer sees complete basic fields for their privacy-level-2 person'
 );
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'phone'), '0900000004', 'linked viewer sees their phone');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000004')->>'email'), 'linked-private@example.test', 'linked viewer sees their email');
@@ -197,6 +242,51 @@ UPDATE public.people
 SET notes = 'private linked notes'
 WHERE id = '10000000-0000-0000-0000-000000000004';
 
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000003';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000005'),
+  'scoped editor sees complete basic fields for an outside privacy-level-2 person'
+);
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'phone'), NULL::TEXT, 'scoped editor outside level-2 phone is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'email'), NULL::TEXT, 'scoped editor outside level-2 email is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'zalo'), NULL::TEXT, 'scoped editor outside level-2 zalo is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'facebook'), NULL::TEXT, 'scoped editor outside level-2 facebook is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'address'), NULL::TEXT, 'scoped editor outside level-2 address is masked');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'notes'), NULL::TEXT, 'scoped editor outside level-2 notes are masked');
+
+RESET ROLE;
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000005'),
+  'global editor sees complete basic fields for a privacy-level-2 person'
+);
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'phone'), '0900000005', 'global editor sees level-2 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'email'), 'outside-private@example.test', 'global editor sees level-2 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'zalo'), 'outside-private-zalo', 'global editor sees level-2 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'facebook'), 'https://example.test/outside-private', 'global editor sees level-2 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'address'), '5 Test Lane', 'global editor sees level-2 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'notes'), 'outside private notes', 'global editor sees level-2 notes');
+
+RESET ROLE;
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000005'),
+  'admin sees complete basic fields for a privacy-level-2 person'
+);
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'phone'), '0900000005', 'admin sees level-2 phone');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'email'), 'outside-private@example.test', 'admin sees level-2 email');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'zalo'), 'outside-private-zalo', 'admin sees level-2 zalo');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'facebook'), 'https://example.test/outside-private', 'admin sees level-2 facebook');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'address'), '5 Test Lane', 'admin sees level-2 address');
+SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000005')->>'notes'), 'outside private notes', 'admin sees level-2 notes');
+
+RESET ROLE;
 -- As postgres, temporarily self-link both inactive fixtures to person 4. Their
 -- inactive status must override the link; the outer transaction rolls this back.
 UPDATE public.profiles
@@ -220,6 +310,7 @@ SELECT ok(
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003'), 'unverified user cannot see privacy-level-1 people');
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'unverified user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'unverified user retains guest visibility');
+SELECT ok(pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001'), 'unverified user sees complete guest-level basic fields');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'unverified level-0 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'unverified level-0 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'unverified level-0 zalo is masked');
@@ -248,6 +339,7 @@ SELECT ok(
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000003'), 'suspended user cannot see privacy-level-1 people');
 SELECT ok(NOT pg_temp.person_is_visible('10000000-0000-0000-0000-000000000004'), 'suspended user cannot see privacy-level-2 people');
 SELECT ok(pg_temp.person_is_visible('10000000-0000-0000-0000-000000000001'), 'suspended user retains guest visibility');
+SELECT ok(pg_temp.basic_person_fields_present('10000000-0000-0000-0000-000000000001'), 'suspended user sees complete guest-level basic fields');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'phone'), NULL::TEXT, 'suspended level-0 phone is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'email'), NULL::TEXT, 'suspended level-0 email is masked');
 SELECT is((pg_temp.visible_person_sensitive('10000000-0000-0000-0000-000000000001')->>'zalo'), NULL::TEXT, 'suspended level-0 zalo is masked');
