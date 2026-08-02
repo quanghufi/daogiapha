@@ -45,9 +45,12 @@ SELECT ok(
   'seed fixture places the outside person beyond the scoped editor subtree'
 );
 
--- Deterministic people used by the anchor/link matrix. People 301 and 302 are
--- gender-valid spouse fixtures on separate in-scope family branches; person
--- 304 is an unrelated outside female. The outer ROLLBACK removes every row.
+-- Domain-valid anchor graph used only inside this transaction:
+--   * 301 is the unrelated female spouse of in-scope person 4.
+--   * 306 is a daughter of root person 3; 302 is her unrelated male spouse.
+--   * 307 is the adult child of the 302/306 branch and anchors child/spouse RPCs.
+-- Thus 301 and 302 are non-blood-relative spouses of separate branches, while
+-- 304 remains an unrelated outside female. The outer ROLLBACK removes all rows.
 INSERT INTO public.people (
   id,
   handle,
@@ -72,9 +75,9 @@ VALUES
     'Temp Mother',
     'Test',
     2,
-    4,
+    3,
     1,
-    2000,
+    1996,
     true,
     false,
     2,
@@ -83,14 +86,14 @@ VALUES
   ),
   (
     '12000000-0000-0000-0000-000000000302',
-    'test-scoped-link-child',
-    'Scoped Link Child',
-    'Link Child',
+    'test-scoped-branch-spouse',
+    'Scoped Branch Spouse',
+    'Branch Spouse',
     'Test',
     1,
     3,
     1,
-    2001,
+    1986,
     true,
     true,
     2,
@@ -112,6 +115,38 @@ VALUES
     2,
     '2026-01-01 00:00:00+00',
     '2026-01-01 00:00:00+00'
+  ),
+  (
+    '12000000-0000-0000-0000-000000000306',
+    'test-scoped-branch-parent',
+    'Scoped Branch Parent',
+    'Branch Parent',
+    'Test',
+    2,
+    3,
+    1,
+    1988,
+    true,
+    false,
+    2,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '12000000-0000-0000-0000-000000000307',
+    'test-scoped-link-child',
+    'Scoped Link Child',
+    'Link Child',
+    'Test',
+    1,
+    4,
+    1,
+    2006,
+    true,
+    true,
+    2,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
   );
 
 INSERT INTO public.families (
@@ -128,17 +163,26 @@ VALUES
     '42000000-0000-0000-0000-000000000301',
     'test-scoped-temp-family',
     '10000000-0000-0000-0000-000000000004',
-    NULL,
+    '12000000-0000-0000-0000-000000000301',
     99,
     '2026-01-01 00:00:00+00',
     '2026-01-01 00:00:00+00'
   ),
   (
-    '42000000-0000-0000-0000-000000000302',
-    'test-scoped-temp-branch-family',
+    '42000000-0000-0000-0000-000000000306',
+    'test-scoped-branch-origin-family',
     '10000000-0000-0000-0000-000000000003',
     NULL,
     98,
+    '2026-01-01 00:00:00+00',
+    '2026-01-01 00:00:00+00'
+  ),
+  (
+    '42000000-0000-0000-0000-000000000302',
+    'test-scoped-branch-couple-family',
+    '12000000-0000-0000-0000-000000000302',
+    '12000000-0000-0000-0000-000000000306',
+    97,
     '2026-01-01 00:00:00+00',
     '2026-01-01 00:00:00+00'
   );
@@ -146,16 +190,16 @@ VALUES
 INSERT INTO public.children (id, family_id, person_id, sort_order, created_at)
 VALUES
   (
-    '52000000-0000-0000-0000-000000000301',
-    '42000000-0000-0000-0000-000000000301',
-    '12000000-0000-0000-0000-000000000301',
+    '52000000-0000-0000-0000-000000000306',
+    '42000000-0000-0000-0000-000000000306',
+    '12000000-0000-0000-0000-000000000306',
     1,
     '2026-01-01 00:00:00+00'
   ),
   (
-    '52000000-0000-0000-0000-000000000302',
+    '52000000-0000-0000-0000-000000000307',
     '42000000-0000-0000-0000-000000000302',
-    '12000000-0000-0000-0000-000000000302',
+    '12000000-0000-0000-0000-000000000307',
     1,
     '2026-01-01 00:00:00+00'
   );
@@ -351,11 +395,11 @@ SELECT ok(
 SELECT lives_ok(
   $sql$
     SELECT public.create_spouse_person(
-      '{"handle":"test-scoped-spouse","display_name":"Scoped Spouse","gender":2,"generation":3}'::jsonb,
-      '10000000-0000-0000-0000-000000000004'
+      '{"handle":"test-scoped-spouse","display_name":"Scoped Spouse","gender":2,"generation":4}'::jsonb,
+      '12000000-0000-0000-0000-000000000307'
     )
   $sql$,
-  'scoped editor can create a spouse through an in-scope anchor'
+  'scoped editor can create a spouse through an unrelated in-scope descendant anchor'
 );
 
 RESET ROLE;
@@ -368,12 +412,12 @@ SELECT results_eq(
     FROM public.people AS spouse
     JOIN public.families AS family ON family.mother_id = spouse.id
     WHERE spouse.handle = 'test-scoped-spouse'
-      AND family.father_id = '10000000-0000-0000-0000-000000000004'
+      AND family.father_id = '12000000-0000-0000-0000-000000000307'
   $sql$,
   $sql$
     VALUES (
       'test-scoped-spouse'::text,
-      '10000000-0000-0000-0000-000000000004'::uuid,
+      '12000000-0000-0000-0000-000000000307'::uuid,
       true
     )
   $sql$,
@@ -464,7 +508,7 @@ SELECT lives_ok(
   $sql$
     SELECT public.link_existing_child(
       '40000000-0000-0000-0000-000000000002',
-      '12000000-0000-0000-0000-000000000302',
+      '12000000-0000-0000-0000-000000000307',
       7
     )
   $sql$,
@@ -477,12 +521,12 @@ SELECT results_eq(
     SELECT family_id, person_id, sort_order
     FROM public.children
     WHERE family_id = '40000000-0000-0000-0000-000000000002'
-      AND person_id = '12000000-0000-0000-0000-000000000302'
+      AND person_id = '12000000-0000-0000-0000-000000000307'
   $sql$,
   $sql$
     VALUES (
       '40000000-0000-0000-0000-000000000002'::uuid,
-      '12000000-0000-0000-0000-000000000302'::uuid,
+      '12000000-0000-0000-0000-000000000307'::uuid,
       7
     )
   $sql$,
