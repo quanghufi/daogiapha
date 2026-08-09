@@ -222,9 +222,9 @@ export async function getEligibleMembersInDFSOrder(
   // 2. Lấy tất cả dữ liệu cần thiết song song
   const ELIGIBLE_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year, is_living, avatar_url';
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
-    supabase.from('people').select(ELIGIBLE_PERSON_COLUMNS),
-    supabase.from('families').select('id, father_id, sort_order'),
-    supabase.from('children').select('family_id, person_id, sort_order'),
+    supabase.from('people_visible').select(ELIGIBLE_PERSON_COLUMNS),
+    supabase.from('families_visible').select('id, father_id, sort_order'),
+    supabase.from('children_visible').select('family_id, person_id, sort_order'),
   ]);
 
   if (peopleRes.error) throw peopleRes.error;
@@ -424,7 +424,7 @@ export async function getCauDuongAssignmentsWithPeople(
   if (personIds.size === 0) return assignments.map(a => ({ ...a, host_person: null, actual_host_person: null }));
 
   const { data: people, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .in('id', Array.from(personIds));
 

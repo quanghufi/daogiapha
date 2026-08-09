@@ -33,18 +33,20 @@ export interface Person {
   is_patrilineal: boolean;
 
   // Contact
-  phone?: string;
-  email?: string;
-  zalo?: string;
-  facebook?: string;
-  address?: string;
+  phone?: string | null;
+  email?: string | null;
+  zalo?: string | null;
+  facebook?: string | null;
+  address?: string | null;
   hometown?: string;
 
   // Bio
   occupation?: string;
   biography?: string;
-  notes?: string;
-  avatar_url?: string;
+  notes?: string | null;
+  avatar_url?: string | null;
+  /** Object path used for signed URLs; external avatar_url remains a fallback. */
+  avatar_path?: string | null;
 
   // Privacy: 0=public, 1=members only, 2=private
   privacy_level: number;
@@ -56,6 +58,50 @@ export interface Person {
 
 export type CreatePersonInput = Omit<Person, 'id' | 'created_at' | 'updated_at'>;
 export type UpdatePersonInput = Partial<CreatePersonInput>;
+
+export interface PersonCapabilities {
+  canViewSensitive: boolean;
+  canSuggest: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface UpdateOwnProfileInput {
+  full_name?: string;
+  avatar_url?: string | null;
+  avatar_path?: string | null;
+}
+
+export interface PeoplePage {
+  items: Person[];
+  nextCursor: string | null;
+}
+
+export type BackupTable =
+  | 'people'
+  | 'profiles'
+  | 'families'
+  | 'children'
+  | 'contributions'
+  | 'events'
+  | 'media'
+  | 'achievements'
+  | 'fund_transactions'
+  | 'scholarships'
+  | 'clan_articles'
+  | 'cau_duong_pools'
+  | 'cau_duong_assignments'
+  | 'clan_documents'
+  | 'clan_settings';
+
+export interface BackupFileV2 {
+  version: '2.0';
+  exported_at: string;
+  included_tables: BackupTable[];
+  counts: Record<BackupTable, number>;
+  tables: Partial<Record<BackupTable, Record<string, unknown>[]>>;
+  checksum_sha256: string;
+}
 
 // Lightweight projections for tree rendering (7 columns instead of 30)
 export type TreePerson = Pick<Person, 'id' | 'display_name' | 'gender' | 'generation' | 'is_living' | 'is_patrilineal' | 'chi' | 'avatar_url' | 'birth_year' | 'death_year'>;
@@ -110,7 +156,8 @@ export interface Profile {
   linked_person?: string;
   /** FK → people.id: subtree root this user can edit (null = global editor) */
   edit_root_person_id?: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
+  avatar_path?: string | null;
   // Verification & Suspension (Sprint 8)
   is_verified: boolean;
   is_suspended: boolean;
@@ -202,6 +249,7 @@ export interface Media {
   person_id: string;
   type: MediaType;
   url: string;
+  storage_path?: string | null;
   caption?: string;
   is_primary: boolean;
   sort_order: number;
@@ -426,6 +474,7 @@ export interface ClanDocument {
   description?: string;
   category: DocumentCategory;
   file_url: string;
+  file_path?: string | null;
   file_type?: string;
   file_size?: number;
   uploaded_by?: string;

@@ -101,8 +101,8 @@ export default function SettingsPage() {
 
   const handleChangePassword = async () => {
     if (!newPassword || newPassword !== confirmPassword) return;
-    if (newPassword.length < 6) {
-      toast.error('Mật khẩu phải có ít nhất 6 ký tự');
+    if (newPassword.length < 8) {
+      toast.error('Mật khẩu phải có ít nhất 8 ký tự');
       return;
     }
 
@@ -146,7 +146,7 @@ export default function SettingsPage() {
         <CardContent className="flex items-center gap-6">
           <div className="relative group">
             <Avatar className="h-20 w-20">
-              <AvatarImage src={profile.avatar_url} />
+              <AvatarImage src={profile.avatar_url || undefined} />
               <AvatarFallback className="text-xl">{initials}</AvatarFallback>
             </Avatar>
             <input

@@ -164,7 +164,7 @@ export function AppSidebar() {
                 <DropdownMenuTrigger asChild>
                   <SidebarMenuButton className="w-full">
                     <Avatar className="h-8 w-8">
-                      <AvatarImage src={profile?.avatar_url} />
+                      <AvatarImage src={profile?.avatar_url || undefined} />
                       <AvatarFallback>{getInitials(profile?.full_name)}</AvatarFallback>
                     </Avatar>
                     <div className="flex flex-col items-start text-sm">

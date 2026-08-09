@@ -12,7 +12,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getProfiles,
   getProfile,
-  updateProfile,
+  updateOwnProfile,
   updateUserRole,
   updateLinkedPerson,
   updateEditRootPerson,
@@ -22,7 +22,7 @@ import {
   deleteUserAccount,
   getUnverifiedUsers,
 } from '@/lib/supabase-data';
-import type { Profile, UserRole } from '@/types';
+import type { UserRole, UpdateOwnProfileInput } from '@/types';
 
 // Query keys
 export const profileKeys = {
@@ -56,11 +56,11 @@ export function useUpdateProfile() {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: ({ userId, input }: { userId: string; input: Partial<Profile> }) =>
-      updateProfile(userId, input),
+    mutationFn: ({ input }: { userId?: string; input: UpdateOwnProfileInput }) =>
+      updateOwnProfile(input),
     onSuccess: (_, { userId }) => {
       queryClient.invalidateQueries({ queryKey: profileKeys.all });
-      queryClient.invalidateQueries({ queryKey: profileKeys.detail(userId) });
+      if (userId) queryClient.invalidateQueries({ queryKey: profileKeys.detail(userId) });
     },
   });
 }

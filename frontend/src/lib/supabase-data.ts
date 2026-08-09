@@ -3,7 +3,7 @@ import type {
   Person, Family, Profile, Contribution, Event, Media,
   CreatePersonInput, UpdatePersonInput, CreateMediaInput, ContributionStatus, EventType,
   PersonRelations, TreePerson, TreeFamily, SearchPerson,
-  RecentActivity, ActivityType,
+  RecentActivity, PeoplePage, UpdateOwnProfileInput, PersonCapabilities,
 } from '@/types';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -12,7 +12,7 @@ import type {
 
 export async function getPeople(): Promise<Person[]> {
   const { data, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .order('generation', { ascending: true })
     .order('display_name', { ascending: true });
@@ -23,7 +23,7 @@ export async function getPeople(): Promise<Person[]> {
 
 export async function getPerson(id: string): Promise<Person | null> {
   const { data, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .eq('id', id)
     .single();
@@ -41,11 +41,9 @@ export async function createPerson(input: CreatePersonInput): Promise<Person> {
     Object.entries(input).map(([k, v]) => [k, v === '' ? null : v])
   ) as CreatePersonInput;
 
-  const { data, error } = await supabase
-    .from('people')
-    .insert(sanitized)
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('create_root_person', {
+    person_data: sanitized,
+  });
 
   if (error) throw error;
   return data;
@@ -57,22 +55,17 @@ export async function updatePerson(id: string, input: UpdatePersonInput): Promis
     Object.entries(input).map(([k, v]) => [k, v === '' ? null : v])
   ) as UpdatePersonInput;
 
-  const { data, error } = await supabase
-    .from('people')
-    .update({ ...sanitized, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('update_person_secure', {
+    person_id: id,
+    patch: sanitized,
+  });
 
   if (error) throw error;
   return data;
 }
 
 export async function deletePerson(id: string): Promise<void> {
-  const { error } = await supabase
-    .from('people')
-    .delete()
-    .eq('id', id);
+  const { error } = await supabase.rpc('admin_delete_person', { person_id: id });
   
   if (error) throw error;
 }
@@ -81,7 +74,7 @@ export async function searchPeople(query: string): Promise<SearchPerson[]> {
   // Escape LIKE special characters to prevent pattern injection
   const escaped = query.replace(/[%_\\]/g, '\\$&');
   const { data, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select(SEARCH_PERSON_COLUMNS)
     .ilike('display_name', `%${escaped}%`)
     .order('display_name', { ascending: true })
@@ -93,7 +86,7 @@ export async function searchPeople(query: string): Promise<SearchPerson[]> {
 
 export async function getPeopleByGeneration(generation: number): Promise<Person[]> {
   const { data, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .eq('generation', generation)
     .order('display_name', { ascending: true });
@@ -102,92 +95,36 @@ export async function getPeopleByGeneration(generation: number): Promise<Person[
   return data || [];
 }
 
+/** Cursor pagination over the privacy projection.  The cursor is the last
+ * stable UUID in the result set, so the database performs the boundary filter. */
+export async function getPeoplePage(cursor: string | null = null, limit = 100): Promise<PeoplePage> {
+  const safeLimit = Math.min(Math.max(limit, 1), 100);
+  let query = supabase
+    .from('people_visible')
+    .select('*')
+    .order('id', { ascending: true })
+    .limit(safeLimit + 1);
+  if (cursor) query = query.gt('id', cursor);
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = (data || []) as Person[];
+  const hasNext = rows.length > safeLimit;
+  const items = hasNext ? rows.slice(0, safeLimit) : rows;
+  return { items, nextCursor: hasNext ? items[items.length - 1]?.id ?? null : null };
+}
+
 /**
  * Cascade generation update to all descendants when a person's generation changes.
  * BFS through families/children to find all descendants, then batch update.
  */
 export async function cascadeGenerationUpdate(personId: string, delta: number): Promise<number> {
   if (delta === 0) return 0;
-
-  // Fetch all families and children links
-  const [famRes, childRes] = await Promise.all([
-    supabase.from('families').select('id, father_id, mother_id'),
-    supabase.from('children').select('family_id, person_id'),
-  ]);
-  if (famRes.error) throw famRes.error;
-  if (childRes.error) throw childRes.error;
-
-  const families = famRes.data || [];
-  const children = childRes.data || [];
-
-  // Build lookup: person → families where they are father/mother
-  const personToFamilies = new Map<string, string[]>();
-  for (const fam of families) {
-    if (fam.father_id) {
-      if (!personToFamilies.has(fam.father_id)) personToFamilies.set(fam.father_id, []);
-      personToFamilies.get(fam.father_id)!.push(fam.id);
-    }
-    if (fam.mother_id) {
-      if (!personToFamilies.has(fam.mother_id)) personToFamilies.set(fam.mother_id, []);
-      personToFamilies.get(fam.mother_id)!.push(fam.id);
-    }
-  }
-
-  // Build lookup: family → child person IDs
-  const familyToChildren = new Map<string, string[]>();
-  for (const c of children) {
-    if (!familyToChildren.has(c.family_id)) familyToChildren.set(c.family_id, []);
-    familyToChildren.get(c.family_id)!.push(c.person_id);
-  }
-
-  // Build lookup: family by id
-  const familyMap = new Map(families.map(f => [f.id, f]));
-
-  // BFS to collect all descendant IDs (excluding the root person)
-  const descendantIds = new Set<string>();
-  const queue = [personId];
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const famIds = personToFamilies.get(current) || [];
-    for (const famId of famIds) {
-      // Add spouse
-      const fam = familyMap.get(famId)!;
-      const spouseId = fam.father_id === current ? fam.mother_id : fam.father_id;
-      if (spouseId && spouseId !== personId && !descendantIds.has(spouseId)) {
-        descendantIds.add(spouseId);
-      }
-      // Add children and continue BFS
-      const childIds = familyToChildren.get(famId) || [];
-      for (const childId of childIds) {
-        if (!descendantIds.has(childId)) {
-          descendantIds.add(childId);
-          queue.push(childId);
-        }
-      }
-    }
-  }
-
-  if (descendantIds.size === 0) return 0;
-
-  // Fetch current generation values then update with delta
-  const ids = Array.from(descendantIds);
-  const { data: currentPeople, error: fetchErr } = await supabase
-    .from('people')
-    .select('id, generation')
-    .in('id', ids);
-
-  if (fetchErr) throw fetchErr;
-
-  const updates = (currentPeople || []).map(p =>
-    supabase
-      .from('people')
-      .update({ generation: Math.max(1, p.generation + delta), updated_at: new Date().toISOString() })
-      .eq('id', p.id)
-  );
-
-  await Promise.all(updates);
-  return ids.length;
+  const { data, error } = await supabase.rpc('cascade_generation_secure', {
+    person_id: personId,
+    delta,
+  });
+  if (error) throw error;
+  return Number(data ?? 0);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -196,7 +133,7 @@ export async function cascadeGenerationUpdate(personId: string, delta: number): 
 
 export async function getFamilies(): Promise<Family[]> {
   const { data, error } = await supabase
-    .from('families')
+    .from('families_visible')
     .select('*')
     .order('sort_order', { ascending: true });
   
@@ -206,7 +143,7 @@ export async function getFamilies(): Promise<Family[]> {
 
 export async function getFamily(id: string): Promise<Family | null> {
   const { data, error } = await supabase
-    .from('families')
+    .from('families_visible')
     .select('*')
     .eq('id', id)
     .single();
@@ -220,7 +157,7 @@ export async function getFamily(id: string): Promise<Family | null> {
 
 export async function getFamilyChildren(familyId: string): Promise<Person[]> {
   const { data, error } = await supabase
-    .from('children')
+    .from('children_visible')
     .select('person_id, sort_order')
     .eq('family_id', familyId)
     .order('sort_order', { ascending: true });
@@ -230,7 +167,7 @@ export async function getFamilyChildren(familyId: string): Promise<Person[]> {
   
   const personIds = data.map(c => c.person_id);
   const { data: people, error: peopleError } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .in('id', personIds);
   
@@ -244,30 +181,29 @@ export async function getFamilyChildren(familyId: string): Promise<Person[]> {
 }
 
 export async function createFamily(input: Omit<Family, 'id' | 'created_at' | 'updated_at'>): Promise<Family> {
-  const { data, error } = await supabase
-    .from('families')
-    .insert(input)
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('create_family_secure', {
+    family_data: input,
+  });
   
   if (error) throw error;
   return data;
 }
 
 export async function addChildToFamily(familyId: string, personId: string, sortOrder: number): Promise<void> {
-  const { error } = await supabase
-    .from('children')
-    .insert({ family_id: familyId, person_id: personId, sort_order: sortOrder });
+  const { error } = await supabase.rpc('link_existing_child', {
+    family_id: familyId,
+    child_id: personId,
+    sort_order: sortOrder,
+  });
   
   if (error) throw error;
 }
 
 export async function removeChildFromFamily(familyId: string, personId: string): Promise<void> {
-  const { error } = await supabase
-    .from('children')
-    .delete()
-    .eq('family_id', familyId)
-    .eq('person_id', personId);
+  const { error } = await supabase.rpc('unlink_child_secure', {
+    family_id: familyId,
+    child_id: personId,
+  });
 
   if (error) throw error;
 }
@@ -277,9 +213,9 @@ export async function removeChildFromFamily(familyId: string, personId: string):
 export async function getPersonRelations(personId: string): Promise<PersonRelations> {
   // Parallel: find parent family + own families
   const [childRowsRes, ownFamiliesRes] = await Promise.all([
-    supabase.from('children').select('family_id').eq('person_id', personId),
+    supabase.from('children_visible').select('family_id').eq('person_id', personId),
     supabase
-      .from('families')
+      .from('families_visible')
       .select('*')
       .or(`father_id.eq.${personId},mother_id.eq.${personId}`)
       .order('sort_order', { ascending: true }),
@@ -294,18 +230,18 @@ export async function getPersonRelations(personId: string): Promise<PersonRelati
   // Parallel: fetch parent family record + sibling rows + own children rows
   const [parentFamilyRes, siblingRowsRes, ownChildrenRowsRes] = await Promise.all([
     parentFamilyId
-      ? supabase.from('families').select('*').eq('id', parentFamilyId).single()
+      ? supabase.from('families_visible').select('*').eq('id', parentFamilyId).single()
       : Promise.resolve({ data: null, error: null }),
     parentFamilyId
       ? supabase
-          .from('children')
+          .from('children_visible')
           .select('person_id, sort_order')
           .eq('family_id', parentFamilyId)
           .order('sort_order', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     ownFamilies.length > 0
       ? supabase
-          .from('children')
+          .from('children_visible')
           .select('family_id, person_id, sort_order')
           .in('family_id', ownFamilies.map((f) => f.id))
           .order('sort_order', { ascending: true })
@@ -342,7 +278,7 @@ export async function getPersonRelations(personId: string): Promise<PersonRelati
   const personMap = new Map<string, Person>();
   if (personIds.size > 0) {
     const { data: persons, error: personsError } = await supabase
-      .from('people')
+      .from('people_visible')
       .select('*')
       .in('id', [...personIds]);
     if (personsError) throw personsError;
@@ -395,7 +331,7 @@ export async function addPersonToParentFamily(
   if (!fatherId && !motherId) return;
 
   // Find existing family matching these parents exactly
-  let query = supabase.from('families').select('id');
+  let query = supabase.from('families_visible').select('id');
   if (fatherId) query = query.eq('father_id', fatherId);
   else query = query.is('father_id', null);
   if (motherId) query = query.eq('mother_id', motherId);
@@ -411,18 +347,16 @@ export async function addPersonToParentFamily(
     const insertData: Record<string, unknown> = { handle, sort_order: 0 };
     if (fatherId) insertData.father_id = fatherId;
     if (motherId) insertData.mother_id = motherId;
-    const { data: newFamily, error } = await supabase
-      .from('families')
-      .insert(insertData)
-      .select()
-      .single();
+    const { data: newFamily, error } = await supabase.rpc('create_family_secure', {
+      family_data: insertData,
+    });
     if (error) throw error;
-    familyId = newFamily.id;
+    familyId = (newFamily as Family).id;
   }
 
   // Next sort_order
   const { data: existingChildren } = await supabase
-    .from('children')
+    .from('children_visible')
     .select('sort_order')
     .eq('family_id', familyId)
     .order('sort_order', { ascending: false })
@@ -443,19 +377,17 @@ export async function createSpouseFamily(
 
   // Return existing family if one already links these two people (prevents duplicates on double-submit)
   const { data: existing } = await supabase
-    .from('families')
+    .from('families_visible')
     .select('*')
     .eq('father_id', fatherId)
     .eq('mother_id', motherId)
     .maybeSingle();
   if (existing) return existing as Family;
 
-  const handle = `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const { data, error } = await supabase
-    .from('families')
-    .insert({ handle, father_id: fatherId, mother_id: motherId, sort_order: 0 })
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('link_existing_spouse', {
+    anchor_id: personId,
+    spouse_id: spouseId,
+  });
   if (error) throw error;
   return data;
 }
@@ -469,7 +401,7 @@ export async function createSingleParentFamily(
   const motherId = personGender === 2 ? personId : null;
 
   // Check if a single-parent family already exists for this person
-  let query = supabase.from('families').select('*');
+  let query = supabase.from('families_visible').select('*');
   if (fatherId) {
     query = query.eq('father_id', fatherId).is('mother_id', null);
   } else {
@@ -483,11 +415,9 @@ export async function createSingleParentFamily(
   if (fatherId) insertData.father_id = fatherId;
   if (motherId) insertData.mother_id = motherId;
 
-  const { data, error } = await supabase
-    .from('families')
-    .insert(insertData)
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('create_family_secure', {
+    family_data: insertData,
+  });
   if (error) throw error;
   return data;
 }
@@ -496,50 +426,36 @@ export async function createSingleParentFamily(
 // Profiles (Users)
 // ═══════════════════════════════════════════════════════════════════════════
 
-export async function getProfile(userId: string): Promise<Profile | null> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('user_id', userId)
-    .single();
-  
-  if (error) {
-    if (error.code === 'PGRST116') return null;
-    throw error;
-  }
-  return data;
+export async function getProfile(_userId?: string): Promise<Profile | null> {
+  void _userId;
+  const { data, error } = await supabase.rpc('get_my_profile');
+  if (error) throw error;
+  return (data?.[0] as Profile | undefined) ?? null;
 }
 
 export async function getProfiles(): Promise<Profile[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .order('created_at', { ascending: false });
-  
+  const { data, error } = await supabase.rpc('admin_list_profiles');
   if (error) throw error;
   return data || [];
 }
 
-export async function updateProfile(userId: string, input: Partial<Profile>): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({ ...input, updated_at: new Date().toISOString() })
-    .eq('user_id', userId)
-    .select()
-    .single();
-  
+export async function updateOwnProfile(input: UpdateOwnProfileInput): Promise<Profile> {
+  const current = await getProfile();
+  const { data, error } = await supabase.rpc('update_own_profile', {
+    full_name: input.full_name ?? current?.full_name ?? null,
+    avatar_url: Object.prototype.hasOwnProperty.call(input, 'avatar_url')
+      ? input.avatar_url ?? null
+      : current?.avatar_url ?? null,
+    avatar_path: Object.prototype.hasOwnProperty.call(input, 'avatar_path')
+      ? input.avatar_path ?? null
+      : current?.avatar_path ?? null,
+  });
   if (error) throw error;
   return data;
 }
 
 export async function updateUserRole(userId: string, role: Profile['role']): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({ role, updated_at: new Date().toISOString() })
-    .eq('user_id', userId)
-    .select()
-    .single();
-
+  const { data, error } = await supabase.rpc('admin_update_user_role', { user_id: userId, role });
   if (error) throw error;
   return data;
 }
@@ -549,13 +465,12 @@ export async function updateLinkedPerson(
   userId: string,
   personId: string | null,
 ): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({ linked_person: personId, updated_at: new Date().toISOString() })
-    .eq('user_id', userId)
-    .select()
-    .single();
-
+  const { data: current, error: currentError } = await supabase
+    .from('profiles_visible').select('edit_root_person_id').eq('user_id', userId).single();
+  if (currentError) throw currentError;
+  const { data, error } = await supabase.rpc('admin_set_user_mapping', {
+    user_id: userId, linked_person_id: personId, edit_root_id: current.edit_root_person_id ?? null,
+  });
   if (error) throw error;
   return data;
 }
@@ -565,13 +480,12 @@ export async function updateEditRootPerson(
   userId: string,
   personId: string | null,
 ): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({ edit_root_person_id: personId, updated_at: new Date().toISOString() })
-    .eq('user_id', userId)
-    .select()
-    .single();
-
+  const { data: current, error: currentError } = await supabase
+    .from('profiles_visible').select('linked_person').eq('user_id', userId).single();
+  if (currentError) throw currentError;
+  const { data, error } = await supabase.rpc('admin_set_user_mapping', {
+    user_id: userId, linked_person_id: current.linked_person ?? null, edit_root_id: personId,
+  });
   if (error) throw error;
   return data;
 }
@@ -579,52 +493,29 @@ export async function updateEditRootPerson(
 // ─── User Verification & Suspension (Sprint 8) ──────────────────────────────
 
 export async function verifyUser(profileId: string, verifiedByProfileId: string): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({
-      is_verified: true,
-      verified_at: new Date().toISOString(),
-      verified_by: verifiedByProfileId,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', profileId)
-    .select()
-    .single();
-
+  void verifiedByProfileId;
+  const target = await getAdminProfileById(profileId);
+  const { data, error } = await supabase.rpc('admin_set_user_status', {
+    user_id: target.user_id, verified: true, suspended: target.is_suspended, reason: target.suspended_reason ?? null,
+  });
   if (error) throw error;
   return data;
 }
 
 export async function suspendUser(profileId: string, reason: string): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({
-      is_suspended: true,
-      suspended_at: new Date().toISOString(),
-      suspended_reason: reason,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', profileId)
-    .select()
-    .single();
-
+  const target = await getAdminProfileById(profileId);
+  const { data, error } = await supabase.rpc('admin_set_user_status', {
+    user_id: target.user_id, verified: target.is_verified, suspended: true, reason,
+  });
   if (error) throw error;
   return data;
 }
 
 export async function unsuspendUser(profileId: string): Promise<Profile> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({
-      is_suspended: false,
-      suspended_at: null,
-      suspended_reason: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', profileId)
-    .select()
-    .single();
-
+  const target = await getAdminProfileById(profileId);
+  const { data, error } = await supabase.rpc('admin_set_user_status', {
+    user_id: target.user_id, verified: target.is_verified, suspended: false, reason: null,
+  });
   if (error) throw error;
   return data;
 }
@@ -637,25 +528,18 @@ export async function deleteUserAccount(userId: string): Promise<void> {
 }
 
 export async function getUnverifiedUsers(): Promise<Profile[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('is_verified', false)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return data || [];
+  return (await getProfiles()).filter((profile) => !profile.is_verified);
 }
 
 export async function getSuspendedUsers(): Promise<Profile[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('is_suspended', true)
-    .order('suspended_at', { ascending: false });
+  return (await getProfiles()).filter((profile) => profile.is_suspended);
+}
 
+async function getAdminProfileById(profileId: string): Promise<Profile> {
+  const { data, error } = await supabase
+    .from('profiles_visible').select('*').eq('id', profileId).single();
   if (error) throw error;
-  return data || [];
+  return data as Profile;
 }
 
 // FR-510: check if target person is in the subtree rooted at rootPersonId
@@ -676,6 +560,18 @@ export async function checkPersonInSubtree(
   return data as boolean;
 }
 
+export async function getPersonCapabilities(personId: string): Promise<PersonCapabilities> {
+  const { data, error } = await supabase.rpc('get_person_capabilities', { person_id: personId });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    canViewSensitive: Boolean(row?.can_view_sensitive),
+    canSuggest: Boolean(row?.can_suggest),
+    canEdit: Boolean(row?.can_edit),
+    canDelete: Boolean(row?.can_delete),
+  };
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Statistics
 // ═══════════════════════════════════════════════════════════════════════════
@@ -688,7 +584,7 @@ export async function getStats(): Promise<{
   deceasedCount: number;
 }> {
   const { data: people, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('id, generation, chi, is_living');
   
   if (error) throw error;
@@ -729,9 +625,9 @@ const SEARCH_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year,
 
 export async function getTreeData(): Promise<TreeData> {
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
-    supabase.from('people').select(TREE_PERSON_COLUMNS),
-    supabase.from('families').select(TREE_FAMILY_COLUMNS),
-    supabase.from('children').select('family_id, person_id, sort_order'),
+    supabase.from('people_visible').select(TREE_PERSON_COLUMNS),
+    supabase.from('families_visible').select(TREE_FAMILY_COLUMNS),
+    supabase.from('children_visible').select('family_id, person_id, sort_order'),
   ]);
 
   if (peopleRes.error) throw peopleRes.error;
@@ -747,9 +643,9 @@ export async function getTreeData(): Promise<TreeData> {
 
 export async function getFullTreeData(): Promise<FullTreeData> {
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
-    supabase.from('people').select('*'),
-    supabase.from('families').select('*'),
-    supabase.from('children').select('family_id, person_id, sort_order'),
+    supabase.from('people_visible').select('*'),
+    supabase.from('families_visible').select('*'),
+    supabase.from('children_visible').select('family_id, person_id, sort_order'),
   ]);
 
   if (peopleRes.error) throw peopleRes.error;
@@ -874,11 +770,12 @@ export async function createContribution(input: {
   changes: Record<string, unknown>;
   reason?: string;
 }): Promise<Contribution> {
-  const { data, error } = await supabase
-    .from('contributions')
-    .insert(input)
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('create_contribution', {
+    target_id: input.target_person,
+    change_type: input.change_type,
+    changes: input.changes,
+    reason: input.reason ?? null,
+  });
 
   if (error) throw error;
   return data;
@@ -890,51 +787,12 @@ export async function reviewContribution(
   reviewerId: string,
   reviewNotes?: string
 ): Promise<Contribution> {
-  // First, get the contribution to access changes and target person
-  const { data: contribution, error: fetchError } = await supabase
-    .from('contributions')
-    .select('change_type, target_person, changes')
-    .eq('id', id)
-    .single();
-
-  if (fetchError) throw fetchError;
-
-  // If approving an update, apply the changes to the person record
-  if (status === 'approved' && contribution.change_type === 'update' && contribution.target_person) {
-    const allowedFields = [
-      'display_name', 'first_name', 'middle_name', 'surname', 'pen_name', 'taboo_name',
-      'phone', 'email', 'zalo', 'facebook', 'address', 'hometown',
-      'birth_year', 'death_year', 'death_lunar', 'birth_place', 'death_place',
-      'occupation', 'biography', 'notes',
-    ];
-    const safeChanges: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(contribution.changes)) {
-      if (allowedFields.includes(key)) {
-        safeChanges[key] = val;
-      }
-    }
-    if (Object.keys(safeChanges).length > 0) {
-      const { error: updateError } = await supabase
-        .from('people')
-        .update({ ...safeChanges, updated_at: new Date().toISOString() })
-        .eq('id', contribution.target_person);
-
-      if (updateError) throw updateError;
-    }
-  }
-
-  // Update the contribution status
-  const { data, error } = await supabase
-    .from('contributions')
-    .update({
-      status,
-      reviewed_by: reviewerId,
-      reviewed_at: new Date().toISOString(),
-      review_notes: reviewNotes,
-    })
-    .eq('id', id)
-    .select()
-    .single();
+  void reviewerId;
+  const { data, error } = await supabase.rpc('admin_review_contribution', {
+    contribution_id: id,
+    status,
+    review_notes: reviewNotes ?? null,
+  });
 
   if (error) throw error;
   return data;
@@ -1037,7 +895,7 @@ export async function getRecentActivities(limit = 15): Promise<RecentActivity[]>
 
   // 1. Recently added/updated people
   const { data: recentPeople } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('id, display_name, created_at, updated_at')
     .order('updated_at', { ascending: false })
     .limit(5);

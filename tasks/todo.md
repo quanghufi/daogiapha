@@ -1,7 +1,7 @@
 # AncestorTree Production Hardening
 
-- [in_progress] Gate 1 — test harness và canonical database
-- [pending] Gate 2 — authorization, privacy và application flow
+- [in_progress] Gate 1 — test harness và canonical database (static complete; DB runtime blocked: Docker/Podman unavailable)
+- [in_progress] Gate 2 — authorization, privacy và application flow (security expand/lockdown + core data layer in review)
 - [pending] Gate 2B — storage privacy
 - [pending] Gate 3 — runtime, lint và admin data safety
 - [pending] Gate 4 — CI, tài liệu và bàn giao production

@@ -62,7 +62,7 @@ export function AvatarUpload({ person, canEdit, size = 'lg' }: AvatarUploadProps
   return (
     <div className="relative group">
       <Avatar className={sizeClass}>
-        <AvatarImage src={person.avatar_url} alt={person.display_name} />
+        <AvatarImage src={person.avatar_url || undefined} alt={person.display_name} />
         <AvatarFallback className={`${genderColor} ${textSize}`}>
           {initials || <User className={iconSize} />}
         </AvatarFallback>

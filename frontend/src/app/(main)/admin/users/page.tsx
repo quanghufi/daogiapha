@@ -556,7 +556,7 @@ export default function UsersPage() {
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <Avatar className="h-9 w-9">
-                          <AvatarImage src={user.avatar_url} />
+                          <AvatarImage src={user.avatar_url || undefined} />
                           <AvatarFallback>
                             {(user.full_name || user.email).charAt(0).toUpperCase()}
                           </AvatarFallback>
