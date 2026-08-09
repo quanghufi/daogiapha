@@ -12,6 +12,28 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_path text;
 ALTER TABLE public.media ADD COLUMN IF NOT EXISTS storage_path text;
 ALTER TABLE public.clan_documents ADD COLUMN IF NOT EXISTS file_path text;
 
+-- Privacy values are part of the authorization contract, not presentation
+-- metadata.  Normalize legacy NULLs, then enforce the closed 0..2 domain.
+UPDATE public.people SET privacy_level = 0 WHERE privacy_level IS NULL;
+ALTER TABLE public.people ALTER COLUMN privacy_level SET DEFAULT 0;
+ALTER TABLE public.people ALTER COLUMN privacy_level SET NOT NULL;
+DO $migration$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_constraint constraint_row
+    WHERE constraint_row.conrelid = 'public.people'::regclass
+      AND constraint_row.conname = 'people_privacy_level_check'
+  ) THEN
+    ALTER TABLE public.people
+      ADD CONSTRAINT people_privacy_level_check
+      CHECK (privacy_level BETWEEN 0 AND 2);
+  END IF;
+END;
+$migration$;
+ALTER TABLE public.people
+  VALIDATE CONSTRAINT people_privacy_level_check;
+
 -- Preserve externally hosted URLs, but derive an object path for Supabase
 -- URLs so the application can resolve signed URLs after lockdown.
 UPDATE public.people
@@ -70,20 +92,39 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $$
-  WITH RECURSIVE scope(id) AS (
+  WITH RECURSIVE relationship_edges(source_id, target_id) AS (
+    -- Spouses are mutually in scope once either side is in scope.
+    SELECT family.father_id, family.mother_id
+    FROM public.families AS family
+    WHERE family.father_id IS NOT NULL
+      AND family.mother_id IS NOT NULL
+    UNION ALL
+    SELECT family.mother_id, family.father_id
+    FROM public.families AS family
+    WHERE family.father_id IS NOT NULL
+      AND family.mother_id IS NOT NULL
+    UNION ALL
+    -- A parent's subtree includes every child linked to that family.
+    SELECT family.father_id, child.person_id
+    FROM public.families AS family
+    JOIN public.children AS child ON child.family_id = family.id
+    WHERE family.father_id IS NOT NULL
+    UNION ALL
+    SELECT family.mother_id, child.person_id
+    FROM public.families AS family
+    JOIN public.children AS child ON child.family_id = family.id
+    WHERE family.mother_id IS NOT NULL
+  ),
+  scope(id) AS (
     SELECT root_id
     UNION
-    SELECT CASE WHEN f.father_id = s.id THEN f.mother_id ELSE f.father_id END
-    FROM scope s
-    JOIN public.families f ON f.father_id = s.id OR f.mother_id = s.id
-    WHERE CASE WHEN f.father_id = s.id THEN f.mother_id ELSE f.father_id END IS NOT NULL
-    UNION
-    SELECT c.person_id
-    FROM scope s
-    JOIN public.families f ON f.father_id = s.id OR f.mother_id = s.id
-    JOIN public.children c ON c.family_id = f.id
+    SELECT edge.target_id
+    FROM scope AS current_scope
+    JOIN relationship_edges AS edge ON edge.source_id = current_scope.id
   )
-  SELECT EXISTS (SELECT 1 FROM scope WHERE id = target_id);
+  SELECT root_id IS NOT NULL
+     AND target_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM scope WHERE id = target_id);
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_active_member()
@@ -295,15 +336,31 @@ IMMUTABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
+DECLARE requested_privacy_level integer;
 BEGIN
   IF payload IS NULL OR jsonb_typeof(payload) <> 'object' THEN RAISE EXCEPTION 'person payload must be an object'; END IF;
   IF EXISTS (
     SELECT 1 FROM jsonb_object_keys(payload) AS key
-    WHERE key NOT IN ('handle','display_name','first_name','middle_name','surname','gender','generation','chi',
+    WHERE key NOT IN ('handle','display_name','first_name','middle_name','surname','pen_name','taboo_name','gender','generation','chi',
       'birth_date','birth_year','birth_place','death_date','death_year','death_place','death_lunar','is_living',
       'is_patrilineal','phone','email','zalo','facebook','address','hometown','occupation','biography','notes',
       'avatar_url','avatar_path','privacy_level')
   ) THEN RAISE EXCEPTION 'person payload contains a forbidden field'; END IF;
+
+  IF payload ? 'privacy_level' THEN
+    IF jsonb_typeof(payload->'privacy_level') <> 'number' THEN
+      RAISE EXCEPTION 'privacy_level must be an integer from 0 through 2';
+    END IF;
+    BEGIN
+      requested_privacy_level := (payload->>'privacy_level')::integer;
+    EXCEPTION
+      WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+        RAISE EXCEPTION 'privacy_level must be an integer from 0 through 2';
+    END;
+    IF requested_privacy_level NOT BETWEEN 0 AND 2 THEN
+      RAISE EXCEPTION 'privacy_level must be an integer from 0 through 2';
+    END IF;
+  END IF;
 END;
 $$;
 
@@ -317,7 +374,7 @@ DECLARE result public.people;
 BEGIN
   PERFORM public.assert_person_payload(payload);
   INSERT INTO public.people (
-    handle, display_name, first_name, middle_name, surname, gender, generation, chi,
+    handle, display_name, first_name, middle_name, surname, pen_name, taboo_name, gender, generation, chi,
     birth_date, birth_year, birth_place, death_date, death_year, death_place, death_lunar,
     is_living, is_patrilineal, phone, email, zalo, facebook, address, hometown, occupation,
     biography, notes, avatar_url, avatar_path, privacy_level
@@ -325,6 +382,7 @@ BEGIN
     COALESCE(NULLIF(payload->>'handle',''), 'person-' || replace(uuid_generate_v4()::text, '-','')),
     COALESCE(NULLIF(payload->>'display_name',''), 'Chưa đặt tên'),
     NULLIF(payload->>'first_name',''), NULLIF(payload->>'middle_name',''), NULLIF(payload->>'surname',''),
+    NULLIF(payload->>'pen_name',''), NULLIF(payload->>'taboo_name',''),
     NULLIF(payload->>'gender','')::smallint, COALESCE(NULLIF(payload->>'generation','')::integer, 1),
     NULLIF(payload->>'chi','')::integer, NULLIF(payload->>'birth_date','')::date,
     NULLIF(payload->>'birth_year','')::integer, NULLIF(payload->>'birth_place',''),
@@ -364,25 +422,46 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $$
-DECLARE result public.people; family_id uuid; family_handle text;
+DECLARE result public.people; v_family_id uuid; family_handle text;
 BEGIN
-  IF father_id IS NULL AND mother_id IS NULL THEN RAISE EXCEPTION 'at least one parent anchor is required'; END IF;
-  IF father_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.people WHERE id = father_id) THEN RAISE EXCEPTION 'father not found'; END IF;
-  IF mother_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.people WHERE id = mother_id) THEN RAISE EXCEPTION 'mother not found'; END IF;
-  IF NOT public.can_edit_person(coalesce(father_id, mother_id))
-     OR (mother_id IS NOT NULL AND NOT public.can_edit_person(mother_id)) THEN
+  IF create_child_person.father_id IS NULL AND create_child_person.mother_id IS NULL THEN
+    RAISE EXCEPTION 'at least one parent anchor is required';
+  END IF;
+  IF create_child_person.father_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.people p WHERE p.id = create_child_person.father_id) THEN
+    RAISE EXCEPTION 'father not found';
+  END IF;
+  IF create_child_person.mother_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.people p WHERE p.id = create_child_person.mother_id) THEN
+    RAISE EXCEPTION 'mother not found';
+  END IF;
+  IF (create_child_person.father_id IS NOT NULL
+      AND NOT public.can_edit_person(create_child_person.father_id))
+     OR (create_child_person.mother_id IS NOT NULL
+         AND NOT public.can_edit_person(create_child_person.mother_id)) THEN
     RAISE EXCEPTION 'parent is outside the editable subtree' USING ERRCODE = '42501';
   END IF;
   SELECT public.insert_person_from_json(person_data) INTO result;
-  SELECT f.id INTO family_id FROM public.families f
-  WHERE f.father_id IS NOT DISTINCT FROM father_id AND f.mother_id IS NOT DISTINCT FROM mother_id
+  SELECT f.id INTO v_family_id FROM public.families f
+  WHERE f.father_id IS NOT DISTINCT FROM create_child_person.father_id
+    AND f.mother_id IS NOT DISTINCT FROM create_child_person.mother_id
   ORDER BY f.created_at LIMIT 1;
-  IF family_id IS NULL THEN
+  IF v_family_id IS NULL THEN
     family_handle := 'family-' || replace(uuid_generate_v4()::text, '-','');
-    INSERT INTO public.families(handle, father_id, mother_id) VALUES (family_handle, father_id, mother_id) RETURNING id INTO family_id;
+    INSERT INTO public.families(handle, father_id, mother_id)
+    VALUES (family_handle, create_child_person.father_id, create_child_person.mother_id)
+    RETURNING id INTO v_family_id;
   END IF;
   INSERT INTO public.children(family_id, person_id, sort_order)
-  VALUES (family_id, result.id, coalesce((SELECT max(c.sort_order)+1 FROM public.children c WHERE c.family_id = family_id), 0));
+  VALUES (
+    v_family_id,
+    result.id,
+    coalesce((
+      SELECT max(c.sort_order) + 1
+      FROM public.children c
+      WHERE c.family_id = v_family_id
+    ), 0)
+  );
   RETURN result;
 END;
 $$;
@@ -467,6 +546,8 @@ BEGIN
     first_name = CASE WHEN patch ? 'first_name' THEN incoming.first_name ELSE p.first_name END,
     middle_name = CASE WHEN patch ? 'middle_name' THEN incoming.middle_name ELSE p.middle_name END,
     surname = CASE WHEN patch ? 'surname' THEN incoming.surname ELSE p.surname END,
+    pen_name = CASE WHEN patch ? 'pen_name' THEN incoming.pen_name ELSE p.pen_name END,
+    taboo_name = CASE WHEN patch ? 'taboo_name' THEN incoming.taboo_name ELSE p.taboo_name END,
     gender = CASE WHEN patch ? 'gender' THEN incoming.gender ELSE p.gender END,
     generation = CASE WHEN patch ? 'generation' THEN incoming.generation ELSE p.generation END,
     chi = CASE WHEN patch ? 'chi' THEN incoming.chi ELSE p.chi END,
@@ -692,6 +773,7 @@ CREATE OR REPLACE VIEW public.people_visible
 WITH (security_barrier = true)
 AS
 SELECT p.id, p.handle, p.display_name, p.first_name, p.middle_name, p.surname,
+  p.pen_name, p.taboo_name,
   p.gender, p.generation, p.chi, p.birth_date, p.birth_year, p.birth_place,
   p.death_date, p.death_year, p.death_place, p.death_lunar, p.is_living,
   p.is_patrilineal,
@@ -763,6 +845,9 @@ GRANT EXECUTE ON FUNCTION public.is_person_in_subtree(uuid,uuid) TO authenticate
 GRANT EXECUTE ON FUNCTION public.is_current_user_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_edit_person(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_view_sensitive_person(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_active_member() TO anon;
+GRANT EXECUTE ON FUNCTION public.is_current_user_admin() TO anon;
+GRANT EXECUTE ON FUNCTION public.can_view_sensitive_person(uuid) TO anon;
 GRANT EXECUTE ON FUNCTION public.get_my_profile() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.update_own_profile(text,text,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_person_capabilities(uuid) TO authenticated;
