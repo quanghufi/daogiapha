@@ -707,7 +707,7 @@ SELECT p.id, p.handle, p.display_name, p.first_name, p.middle_name, p.surname,
   p.privacy_level, p.created_at, p.updated_at
 FROM public.people p
 WHERE p.privacy_level = 0
-   OR public.is_active_member() AND (p.privacy_level <= 1 OR public.can_view_sensitive_person(p.id));
+   OR public.is_active_member();
 
 CREATE OR REPLACE VIEW public.profiles_visible
 WITH (security_barrier = true)
