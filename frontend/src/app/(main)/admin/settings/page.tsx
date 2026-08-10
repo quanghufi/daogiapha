@@ -10,6 +10,7 @@
 
 import { useRef, useState, useEffect } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
+import { supabase } from '@/lib/supabase';
 import { useClanSettings, useUpdateClanSettings } from '@/hooks/use-clan-settings';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -206,12 +207,13 @@ export default function AdminSettingsPage() {
         return;
       }
 
-      const uploadResponse = await fetch(uploadUrl.signedUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(restoreFile.data),
-      });
-      if (!uploadResponse.ok) {
+      const { error: uploadError } = await supabase.storage.from('backups').uploadToSignedUrl(
+        uploadUrl.objectPath,
+        uploadUrl.token,
+        new Blob([JSON.stringify(restoreFile.data)], { type: 'application/json' }),
+        { contentType: 'application/json', upsert: false },
+      );
+      if (uploadError) {
         setRestoreResult({ success: false, message: 'Không thể tải file backup lên vùng riêng tư.' });
         return;
       }
