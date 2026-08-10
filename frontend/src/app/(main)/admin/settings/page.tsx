@@ -44,7 +44,7 @@ import {
 import { toast } from 'sonner';
 
 export default function AdminSettingsPage() {
-  const { isAdmin, user } = useAuth();
+  const { isAdmin } = useAuth();
   const { data: clanSettings, isLoading: settingsLoading } = useClanSettings();
   const updateSettings = useUpdateClanSettings();
 
@@ -69,7 +69,6 @@ export default function AdminSettingsPage() {
   }, [clanSettings, settingsInitialized]);
 
   // Backup state
-  const [backupPassword, setBackupPassword] = useState('');
   const [backupLoading, setBackupLoading] = useState(false);
   const [backupResult, setBackupResult] = useState<{ success: boolean; message: string } | null>(null);
 
@@ -117,15 +116,12 @@ export default function AdminSettingsPage() {
   };
 
   const handleBackup = async () => {
-    if (!backupPassword || !user?.email) return;
     setBackupLoading(true);
     setBackupResult(null);
 
     try {
       const res = await fetch('/api/admin/backup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: user.email, password: backupPassword }),
       });
 
       const data = await res.json();
@@ -135,20 +131,17 @@ export default function AdminSettingsPage() {
         return;
       }
 
-      // Trigger download
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
+      // The backup object remains private; download only through the short-lived signed URL.
       const a = document.createElement('a');
       const date = new Date().toISOString().split('T')[0];
-      a.href = url;
+      a.href = data.signedUrl;
       a.download = `gia-pha-backup_${date}.json`;
+      a.target = '_blank';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
 
       setBackupResult({ success: true, message: 'Backup thành công! File đã được tải xuống.' });
-      setBackupPassword('');
     } catch {
       setBackupResult({ success: false, message: 'Lỗi kết nối. Vui lòng thử lại.' });
     } finally {
@@ -199,18 +192,37 @@ export default function AdminSettingsPage() {
   };
 
   const handleRestore = async () => {
-    if (!restorePassword || !user?.email || !restoreFile) return;
+    if (!restorePassword || !restoreFile) return;
     setRestoreLoading(true);
     setRestoreResult(null);
 
     try {
+      const uploadUrlResponse = await fetch('/api/admin/restore/upload-url', {
+        method: 'POST',
+      });
+      const uploadUrl = await uploadUrlResponse.json();
+      if (!uploadUrlResponse.ok || !uploadUrl.signedUrl || !uploadUrl.objectPath) {
+        setRestoreResult({ success: false, message: uploadUrl.error || 'Không thể cấp đường dẫn tải lên backup.' });
+        return;
+      }
+
+      const uploadResponse = await fetch(uploadUrl.signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(restoreFile.data),
+      });
+      if (!uploadResponse.ok) {
+        setRestoreResult({ success: false, message: 'Không thể tải file backup lên vùng riêng tư.' });
+        return;
+      }
+
       const res = await fetch('/api/admin/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: user.email,
+          objectPath: uploadUrl.objectPath,
           password: restorePassword,
-          backup: restoreFile.data,
+          confirmation: 'KHÔI PHỤC DỮ LIỆU',
         }),
       });
 
@@ -234,7 +246,7 @@ export default function AdminSettingsPage() {
   };
 
   const handleReset = async () => {
-    if (!resetPassword || !user?.email) return;
+    if (!resetPassword) return;
     setResetLoading(true);
     setResetResult(null);
 
@@ -242,7 +254,7 @@ export default function AdminSettingsPage() {
       const res = await fetch('/api/admin/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: user.email, password: resetPassword }),
+        body: JSON.stringify({ password: resetPassword, confirmation: 'XÓA TOÀN BỘ DỮ LIỆU' }),
       });
 
       const data = await res.json();
@@ -401,30 +413,17 @@ export default function AdminSettingsPage() {
               <AlertDialogHeader>
                 <AlertDialogTitle>Xác nhận sao lưu dữ liệu</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Bạn đang chuẩn bị tải toàn bộ dữ liệu gia phả. Nhập mật khẩu
-                  admin để xác nhận.
+                  Bạn đang chuẩn bị tải toàn bộ dữ liệu gia phả. Phiên admin hiện
+                  tại sẽ được kiểm tra trước khi cấp liên kết tải xuống tạm thời.
                 </AlertDialogDescription>
               </AlertDialogHeader>
-              <div className="space-y-2 py-2">
-                <Label htmlFor="backup-password">Mật khẩu</Label>
-                <Input
-                  id="backup-password"
-                  type="password"
-                  placeholder="Nhập mật khẩu admin"
-                  value={backupPassword}
-                  onChange={(e) => setBackupPassword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && backupPassword) handleBackup();
-                  }}
-                />
-              </div>
               <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => { setBackupPassword(''); setBackupResult(null); }}>
+                <AlertDialogCancel onClick={() => { setBackupResult(null); }}>
                   Hủy
                 </AlertDialogCancel>
                 <AlertDialogAction
                   onClick={(e) => { e.preventDefault(); handleBackup(); }}
-                  disabled={!backupPassword || backupLoading}
+                  disabled={backupLoading}
                 >
                   {backupLoading ? (
                     <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Đang tải...</>
