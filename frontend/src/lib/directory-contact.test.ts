@@ -25,4 +25,13 @@ describe('getContactDisplay', () => {
       address: { value: null, masked: true },
     });
   });
+
+  it('keeps the public hometown visible when the sensitive address is masked', () => {
+    expect(getContactDisplay({
+      phone: null,
+      email: null,
+      address: null,
+      hometown: 'Ninh thôn',
+    }).address).toEqual({ value: 'Ninh thôn', masked: false });
+  });
 });
