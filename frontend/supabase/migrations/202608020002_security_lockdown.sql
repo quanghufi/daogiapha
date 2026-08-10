@@ -36,6 +36,79 @@ ALTER TABLE public.children ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON public.people_visible, public.profiles_visible,
   public.families_visible, public.children_visible TO anon, authenticated;
 
+-- The historical content policies looked up profiles directly.  Once profile
+-- table grants are revoked those policy expressions fail before authorization
+-- can be evaluated.  Rebuild the content policy surface on trusted helpers.
+DO $$
+DECLARE policy_row record;
+BEGIN
+  FOR policy_row IN
+    SELECT schemaname, tablename, policyname
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename IN (
+        'events', 'achievements', 'fund_transactions', 'scholarships',
+        'clan_articles', 'cau_duong_pools', 'cau_duong_assignments',
+        'clan_documents', 'clan_settings', 'contributions'
+      )
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I',
+      policy_row.policyname, policy_row.schemaname, policy_row.tablename);
+  END LOOP;
+END;
+$$;
+
+DO $$
+DECLARE table_name text;
+BEGIN
+  FOREACH table_name IN ARRAY ARRAY[
+    'events', 'achievements', 'fund_transactions', 'scholarships',
+    'clan_articles', 'cau_duong_pools', 'cau_duong_assignments'
+  ] LOOP
+    IF to_regclass('public.' || table_name) IS NOT NULL THEN
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT USING (true)',
+        'hardening_' || table_name || '_read', table_name);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (public.is_current_user_editor())',
+        'hardening_' || table_name || '_insert', table_name);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (public.is_current_user_editor()) WITH CHECK (public.is_current_user_editor())',
+        'hardening_' || table_name || '_update', table_name);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_current_user_admin())',
+        'hardening_' || table_name || '_delete', table_name);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+CREATE POLICY "Hardening documents read active" ON public.clan_documents
+  FOR SELECT USING (is_active = true);
+CREATE POLICY "Hardening documents read managed" ON public.clan_documents
+  FOR SELECT TO authenticated USING (public.is_current_user_editor());
+CREATE POLICY "Hardening documents insert" ON public.clan_documents
+  FOR INSERT TO authenticated WITH CHECK (public.is_current_user_editor());
+CREATE POLICY "Hardening documents update" ON public.clan_documents
+  FOR UPDATE TO authenticated USING (public.is_current_user_editor())
+  WITH CHECK (public.is_current_user_editor());
+CREATE POLICY "Hardening documents delete" ON public.clan_documents
+  FOR DELETE TO authenticated USING (public.is_current_user_admin());
+
+CREATE POLICY "Hardening settings read" ON public.clan_settings
+  FOR SELECT USING (true);
+CREATE POLICY "Hardening settings insert" ON public.clan_settings
+  FOR INSERT TO authenticated WITH CHECK (public.is_current_user_admin());
+CREATE POLICY "Hardening settings update" ON public.clan_settings
+  FOR UPDATE TO authenticated USING (public.is_current_user_admin())
+  WITH CHECK (public.is_current_user_admin());
+
+CREATE POLICY "Hardening contributions read" ON public.contributions
+  FOR SELECT TO authenticated
+  USING (author_id = public.current_profile_id() OR public.is_current_user_admin());
+CREATE POLICY "Hardening contributions insert" ON public.contributions
+  FOR INSERT TO authenticated
+  WITH CHECK (author_id = public.current_profile_id() AND public.is_active_member());
+CREATE POLICY "Hardening contributions update" ON public.contributions
+  FOR UPDATE TO authenticated USING (public.is_current_user_admin())
+  WITH CHECK (public.is_current_user_admin());
+
 -- The media bucket remains on its legacy public policy in this migration.
 -- Gate 2B will switch it to private only when path-aware uploads and signed-URL
 -- reads are deployed atomically, so lockdown does not break current avatars or
@@ -106,7 +179,7 @@ CREATE POLICY "Editors and admins can upload media" ON storage.objects
       public.is_current_user_admin()
       OR (
         name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/'
-        AND public.can_edit_person(substring(name from '^people/([^/]+)/')::uuid)
+        AND public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
       )
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
@@ -118,7 +191,7 @@ CREATE POLICY "Editors and admins can update media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR (name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' AND public.can_edit_person(substring(name from '^people/([^/]+)/')::uuid))
+      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   )
@@ -126,7 +199,7 @@ CREATE POLICY "Editors and admins can update media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR (name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' AND public.can_edit_person(substring(name from '^people/([^/]+)/')::uuid))
+      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   );
@@ -137,7 +210,7 @@ CREATE POLICY "Editors and admins can delete media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR (name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' AND public.can_edit_person(substring(name from '^people/([^/]+)/')::uuid))
+      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   );

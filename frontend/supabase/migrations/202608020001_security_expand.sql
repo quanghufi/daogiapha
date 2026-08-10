@@ -158,6 +158,32 @@ AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_current_user_editor()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE p.user_id = auth.uid()
+      AND p.role IN ('admin', 'editor')
+      AND coalesce(p.is_verified, false)
+      AND NOT coalesce(p.is_suspended, false)
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_profile_id()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $$
+  SELECT p.id FROM public.profiles p WHERE p.user_id = auth.uid();
+$$;
+
 CREATE OR REPLACE FUNCTION public.can_edit_person(target_person_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -814,6 +840,8 @@ REVOKE ALL ON FUNCTION public.is_person_in_subtree(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.assert_person_payload(jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.insert_person_from_json(jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_current_user_admin() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_current_user_editor() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_profile_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.can_edit_person(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.can_view_sensitive_person(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.get_my_profile() FROM PUBLIC;
@@ -843,6 +871,8 @@ REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.is_active_member() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_person_in_subtree(uuid,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_current_user_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_current_user_editor() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.current_profile_id() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_edit_person(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_view_sensitive_person(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_active_member() TO anon;
