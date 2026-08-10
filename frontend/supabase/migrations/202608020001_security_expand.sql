@@ -60,6 +60,15 @@ WHERE file_path IS NULL
   AND file_url IS NOT NULL
   AND file_url LIKE '%/storage/v1/object/public/documents/%';
 
+-- Older admin uploads used the media bucket with a documents/ prefix. Keep
+-- their object path so the storage lockdown can authorize them by document
+-- visibility while the client signs them from the legacy media bucket.
+UPDATE public.clan_documents
+SET file_path = substring(file_url from '/storage/v1/object/public/media/(.*)$')
+WHERE file_path IS NULL
+  AND file_url IS NOT NULL
+  AND file_url LIKE '%/storage/v1/object/public/media/%';
+
 CREATE TABLE IF NOT EXISTS public.admin_audit_log (
   id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
   actor_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,

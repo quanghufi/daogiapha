@@ -16,6 +16,9 @@ import {
   setPrimaryMedia,
 } from '@/lib/supabase-data';
 import { uploadFile, deleteFile } from '@/lib/supabase-storage';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { SIGNED_URL_STALE_TIME_MS } from '@/hooks/use-storage-urls';
 import type { CreateMediaInput } from '@/types';
 
 export const mediaKeys = {
@@ -26,8 +29,24 @@ export const mediaKeys = {
 export function usePersonMedia(personId: string | undefined) {
   return useQuery({
     queryKey: mediaKeys.byPerson(personId!),
-    queryFn: () => getMediaByPerson(personId!),
+    queryFn: async () => {
+      const media = await getMediaByPerson(personId!);
+      const references = media.map((item) => {
+        const raw = item.storage_path ?? item.url;
+        const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+        return {
+          key: item.id,
+          bucket: STORAGE_BUCKET,
+          path,
+          fallbackUrl: path ? null : item.url,
+        };
+      });
+      const urls = await resolveStorageUrls(references);
+      return media.map((item) => ({ ...item, url: urls[item.id] ?? item.url }));
+    },
     enabled: !!personId,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
@@ -40,11 +59,12 @@ export function useUploadMedia() {
       personId: string;
       caption?: string;
     }) => {
-      const url = await uploadFile(file, personId);
+      const storagePath = await uploadFile(file, personId);
       const input: CreateMediaInput = {
         person_id: personId,
         type: 'photo',
-        url,
+        url: storagePath,
+        storage_path: storagePath,
         caption,
         is_primary: false,
         sort_order: 0,
@@ -68,7 +88,7 @@ export function useDeleteMedia() {
     }) => {
       // Delete DB record first to avoid orphaned records if storage delete fails
       await deleteMediaRecord(id);
-      await deleteFile(url);
+      await deleteFile(url, STORAGE_BUCKET);
       return personId;
     },
     onSuccess: (personId) => {

@@ -84,10 +84,10 @@ export default function SettingsPage() {
     setIsUploadingAvatar(true);
     try {
       // Upload to storage using profile user_id as folder
-      const url = await uploadFile(file, `profile-${user.id}`);
+      const path = await uploadFile(file, `profile-${user.id}`);
       await updateProfile.mutateAsync({
         userId: user.id,
-        input: { avatar_url: url },
+        input: { avatar_url: null, avatar_path: path },
       });
       await refreshProfile();
       toast.success('Đã cập nhật ảnh đại diện');

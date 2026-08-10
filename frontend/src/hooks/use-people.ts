@@ -23,6 +23,34 @@ import {
   cascadeGenerationUpdate,
 } from '@/lib/supabase-data';
 import type { CreatePersonInput, UpdatePersonInput } from '@/types';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
+import { SIGNED_URL_STALE_TIME_MS } from '@/hooks/use-storage-urls';
+
+type PersonWithAvatar = {
+  id: string;
+  avatar_url?: string | null;
+  avatar_path?: string | null;
+};
+
+async function resolvePersonAvatars<T extends PersonWithAvatar>(rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const references = rows.map((row) => {
+    const raw = row.avatar_path ?? row.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: row.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : row.avatar_url ?? null,
+    };
+  });
+  const urls = await resolveStorageUrls(references);
+  return rows.map((row) => ({
+    ...row,
+    avatar_url: urls[row.id] ?? row.avatar_url ?? null,
+  }));
+}
 
 // Query keys
 export const peopleKeys = {
@@ -41,30 +69,39 @@ export const peopleKeys = {
 export function usePeople() {
   return useQuery({
     queryKey: peopleKeys.lists(),
-    queryFn: getPeople,
+    queryFn: async () => resolvePersonAvatars(await getPeople()),
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
 export function usePerson(id: string | undefined) {
   return useQuery({
     queryKey: peopleKeys.detail(id!),
-    queryFn: () => getPerson(id!),
+    queryFn: async () => {
+      const person = await getPerson(id!);
+      return person ? (await resolvePersonAvatars([person]))[0] : null;
+    },
     enabled: !!id,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
 export function useSearchPeople(query: string) {
   return useQuery({
     queryKey: peopleKeys.search(query),
-    queryFn: () => searchPeople(query),
+    queryFn: async () => resolvePersonAvatars(await searchPeople(query)),
     enabled: query.length >= 2,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 
 export function usePeopleByGeneration(generation: number) {
   return useQuery({
     queryKey: peopleKeys.byGeneration(generation),
-    queryFn: () => getPeopleByGeneration(generation),
+    queryFn: async () => resolvePersonAvatars(await getPeopleByGeneration(generation)),
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 

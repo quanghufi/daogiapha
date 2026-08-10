@@ -5,6 +5,8 @@ import type {
   PersonRelations, TreePerson, TreeFamily, SearchPerson,
   RecentActivity, PeoplePage, UpdateOwnProfileInput, PersonCapabilities,
 } from '@/types';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // People CRUD
@@ -14,6 +16,38 @@ function sanitizeCreatePersonInput(input: CreatePersonInput): CreatePersonInput 
   return Object.fromEntries(
     Object.entries(input).map(([key, value]) => [key, value === '' ? null : value]),
   ) as CreatePersonInput;
+}
+
+async function resolveProfileAvatar(profile: Profile | null): Promise<Profile | null> {
+  if (!profile) return null;
+  const raw = profile.avatar_path ?? profile.avatar_url ?? null;
+  const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+  const urls = await resolveStorageUrls([{
+    key: profile.id,
+    bucket: STORAGE_BUCKET,
+    path,
+    fallbackUrl: path ? null : profile.avatar_url ?? null,
+  }]);
+  return { ...profile, avatar_url: urls[profile.id] ?? profile.avatar_url ?? null };
+}
+
+async function resolveProfileAvatars(profiles: Profile[]): Promise<Profile[]> {
+  if (profiles.length === 0) return profiles;
+  const references = profiles.map((profile) => {
+    const raw = profile.avatar_path ?? profile.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: profile.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : profile.avatar_url ?? null,
+    };
+  });
+  const urls = await resolveStorageUrls(references);
+  return profiles.map((profile) => ({
+    ...profile,
+    avatar_url: urls[profile.id] ?? profile.avatar_url ?? null,
+  }));
 }
 
 export async function getPeople(): Promise<Person[]> {
@@ -462,13 +496,13 @@ export async function getProfile(_userId?: string): Promise<Profile | null> {
   void _userId;
   const { data, error } = await supabase.rpc('get_my_profile');
   if (error) throw error;
-  return (data?.[0] as Profile | undefined) ?? null;
+  return resolveProfileAvatar((data?.[0] as Profile | undefined) ?? null);
 }
 
 export async function getProfiles(): Promise<Profile[]> {
   const { data, error } = await supabase.rpc('admin_list_profiles');
   if (error) throw error;
-  return data || [];
+  return resolveProfileAvatars((data || []) as Profile[]);
 }
 
 export async function updateOwnProfile(input: UpdateOwnProfileInput): Promise<Profile> {
@@ -483,7 +517,7 @@ export async function updateOwnProfile(input: UpdateOwnProfileInput): Promise<Pr
       : current?.avatar_path ?? null,
   });
   if (error) throw error;
-  return data;
+  return (await resolveProfileAvatar(data as Profile)) as Profile;
 }
 
 export async function updateUserRole(userId: string, role: Profile['role']): Promise<Profile> {
@@ -651,7 +685,7 @@ export interface FullTreeData {
   children: { family_id: string; person_id: string; sort_order: number }[];
 }
 
-const TREE_PERSON_COLUMNS = 'id, display_name, gender, generation, is_living, is_patrilineal, chi, avatar_url, birth_year, death_year';
+const TREE_PERSON_COLUMNS = 'id, display_name, gender, generation, is_living, is_patrilineal, chi, avatar_url, avatar_path, birth_year, death_year';
 const TREE_FAMILY_COLUMNS = 'id, father_id, mother_id, sort_order';
 const SEARCH_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year, avatar_url, is_living';
 

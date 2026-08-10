@@ -24,6 +24,25 @@ import {
   createSingleParentFamily,
 } from '@/lib/supabase-data';
 import type { Family } from '@/types';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
+import { SIGNED_URL_STALE_TIME_MS } from '@/hooks/use-storage-urls';
+
+async function resolveTreeAvatars<T extends { id: string; avatar_url?: string | null; avatar_path?: string | null }>(rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const references = rows.map((row) => {
+    const raw = row.avatar_path ?? row.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: row.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : row.avatar_url ?? null,
+    };
+  });
+  const urls = await resolveStorageUrls(references);
+  return rows.map((row) => ({ ...row, avatar_url: urls[row.id] ?? row.avatar_url ?? null }));
+}
 
 // Query keys
 export const familyKeys = {
@@ -65,14 +84,24 @@ export function useFamilyChildren(familyId: string | undefined) {
 export function useTreeData() {
   return useQuery({
     queryKey: familyKeys.tree(),
-    queryFn: getTreeData,
+    queryFn: async () => {
+      const tree = await getTreeData();
+      return { ...tree, people: await resolveTreeAvatars(tree.people) };
+    },
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
 export function useFullTreeData() {
   return useQuery({
     queryKey: familyKeys.fullTree(),
-    queryFn: getFullTreeData,
+    queryFn: async () => {
+      const tree = await getFullTreeData();
+      return { ...tree, people: await resolveTreeAvatars(tree.people) };
+    },
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
