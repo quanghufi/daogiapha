@@ -15,12 +15,13 @@ import { PersonForm } from '@/components/people/person-form';
 import { PersonCombobox } from '@/components/shared/person-combobox';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, Users } from 'lucide-react';
+import { ArrowLeft, Lock, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { PersonFormData } from '@/lib/validations/person';
 import type { SearchPerson } from '@/types';
+import { canAccessPersonCreationForm } from '@/lib/person-creation-access';
 
 // ─── NewPersonPage ────────────────────────────────────────────────────────────
 
@@ -42,8 +43,8 @@ export default function NewPersonPage() {
 
   const handleSubmit = async (data: PersonFormData) => {
     try {
-      if (!profile) {
-        toast.error('Không thể xác minh quyền tạo thành viên');
+      if (!canAccessPersonCreationForm(profile)) {
+        toast.error('Bạn không có quyền tạo thành viên');
         return;
       }
 
@@ -73,6 +74,40 @@ export default function NewPersonPage() {
   };
 
   const isLoading = authLoading || createRootMutation.isPending || createChildMutation.isPending;
+
+  if (authLoading) {
+    return (
+      <div className="container mx-auto p-4 max-w-4xl">
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            Đang xác minh quyền tạo thành viên...
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!canAccessPersonCreationForm(profile)) {
+    return (
+      <div className="container mx-auto p-4 max-w-4xl">
+        <Card className="border-orange-200">
+          <CardContent className="py-12 text-center">
+            <Lock className="h-10 w-10 text-orange-400 mx-auto mb-4" />
+            <p className="text-orange-700 font-medium mb-2">Cần quyền chỉnh sửa gia phả</p>
+            <p className="text-sm text-muted-foreground mb-4">
+              Chỉ quản trị viên hoặc editor đang hoạt động mới được tạo thành viên.
+            </p>
+            <Button asChild variant="outline">
+              <Link href="/people">
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Quay lại
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto p-4 max-w-4xl space-y-6">

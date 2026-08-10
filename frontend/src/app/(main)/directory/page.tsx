@@ -41,35 +41,14 @@ import {
   EyeOff,
   ExternalLink,
 } from 'lucide-react';
-import type { Person } from '@/types';
+import { getContactDisplay } from '@/lib/directory-contact';
 
 type FilterGender = 'all' | '1' | '2';
 type FilterStatus = 'all' | 'living' | 'deceased';
 
-function getContactDisplay(person: Person, isAuthenticated: boolean, isEditorRole: boolean, linkedPersonId?: string) {
-  // Viewers cannot see contact info at all
-  if (!isEditorRole && person.id !== linkedPersonId) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  // Privacy level 2 = private: hide contacts from everyone except the person themselves
-  if (person.privacy_level === 2 && person.id !== linkedPersonId) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  // Privacy level 1 = members only: hide contacts from non-authenticated users
-  if (person.privacy_level === 1 && !isAuthenticated) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  return {
-    phone: person.phone || null,
-    email: person.email || null,
-    address: person.address || person.hometown || null,
-    masked: false,
-  };
-}
-
 export default function DirectoryPage() {
   const { data: people, isLoading } = usePeople();
-  const { user, profile, isEditor: isEditorRole } = useAuth();
+  const { user } = useAuth();
   const isAuthenticated = !!user;
 
   const [search, setSearch] = useState('');
@@ -229,7 +208,7 @@ export default function DirectoryPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredPeople.map(person => {
-                    const contact = getContactDisplay(person, isAuthenticated, isEditorRole, profile?.linked_person);
+                    const contact = getContactDisplay(person);
                     return (
                       <TableRow key={person.id}>
                         <TableCell>
@@ -263,48 +242,48 @@ export default function DirectoryPage() {
                           <Badge variant="outline">{person.generation}</Badge>
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.phone.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.phone ? (
+                          ) : contact.phone.value ? (
                             <a
-                              href={`tel:${contact.phone}`}
+                              href={`tel:${contact.phone.value}`}
                               className="flex items-center gap-1 text-sm hover:underline"
                             >
                               <Phone className="h-3 w-3 text-muted-foreground" />
-                              {contact.phone}
+                              {contact.phone.value}
                             </a>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.email.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.email ? (
+                          ) : contact.email.value ? (
                             <a
-                              href={`mailto:${contact.email}`}
+                              href={`mailto:${contact.email.value}`}
                               className="flex items-center gap-1 text-sm hover:underline"
                             >
                               <Mail className="h-3 w-3 text-muted-foreground" />
-                              {contact.email}
+                              {contact.email.value}
                             </a>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.address.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.address ? (
+                          ) : contact.address.value ? (
                             <span className="flex items-center gap-1 text-sm">
                               <MapPin className="h-3 w-3 text-muted-foreground shrink-0" />
-                              <span className="truncate max-w-[180px]">{contact.address}</span>
+                              <span className="truncate max-w-[180px]">{contact.address.value}</span>
                             </span>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
