@@ -72,7 +72,10 @@ AS $$
       AND public.can_view_person_asset(p.person_id)
   ) OR (
     object_path ~ '^people/profile-[0-9a-fA-F-]{36}/'
-    AND public.is_active_member()
+    AND (
+      object_path LIKE 'people/profile-' || auth.uid()::text || '/%'
+      OR public.is_current_user_admin()
+    )
   );
 $$;
 
