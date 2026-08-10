@@ -33,7 +33,8 @@ Canonical migrations nằm tại `frontend/supabase/migrations/`:
 - `20260301000001_signup_hotfix.sql`.
 - `20260302000000_guest_access.sql`: guest document/settings/storage update.
 - `202608020001_security_expand.sql`: views, helpers, RPC, storage paths, audit, backup bucket.
-- `202608020002_security_lockdown.sql`: revoke table grants, drop policy rộng, media private.
+- `202608020002_security_lockdown.sql`: revoke table grants and drop policy rộng; keeps the temporary media compatibility policy.
+- `202608020003_storage_lockdown.sql`: private media/documents buckets, signed-URL capability policies, and legacy document-path compatibility.
 
 SQL cũ giữ trong `frontend/supabase/legacy/` và ghi rõ không còn là nguồn migration chính.
 
@@ -214,11 +215,12 @@ Bắt buộc: ESLint 0 error/0 warning; TypeScript exit 0; unit, pgTAP, Playwrig
 3. Chạy preflight SQL; dừng nếu schema production khác dự kiến.
 4. Áp dụng `security_expand.sql`, chưa revoke policy cũ.
 5. Deploy app và smoke admin/viewer/scoped editor.
-6. Áp dụng `security_lockdown.sql`, gồm media private.
-7. Smoke role matrix lần hai và kiểm tra audit log.
-8. Theo dõi API/Auth/Storage ít nhất một chu kỳ sử dụng.
-9. Chỉ rollback lockdown khi smoke thất bại; hiểu rằng rollback mở lại rủi ro.
-10. Không chạy `full-migration.sql` hoặc reset database trên production.
+6. Áp dụng `security_lockdown.sql` (revoke table grants; media còn compatibility policy).
+7. Áp dụng `202608020003_storage_lockdown.sql` để private media/documents và buộc signed URL.
+8. Smoke role matrix lần hai và kiểm tra audit log.
+9. Theo dõi API/Auth/Storage ít nhất một chu kỳ sử dụng.
+10. Chỉ rollback lockdown khi smoke thất bại; hiểu rằng rollback mở lại rủi ro.
+11. Không chạy `full-migration.sql` hoặc reset database trên production.
 
 ## Điều kiện dừng
 
