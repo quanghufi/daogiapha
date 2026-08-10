@@ -9,6 +9,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useDocuments } from '@/hooks/use-documents';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -92,13 +93,19 @@ export default function DocumentRepositoryPage() {
                   onClick={() => window.open(doc.file_url, '_blank')}
                   title="Nhấn để xem ảnh gốc"
                 >
-                  <img
+                  <Image
                     src={doc.file_url}
                     alt={doc.title}
+                    fill
+                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
                     className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
-                    loading="lazy"
+                    // Documents can be hosted on Supabase or an external URL;
+                    // keep the original source instead of requiring an open
+                    // ended remotePatterns entry in next.config.ts.
+                    loader={({ src }) => src}
+                    unoptimized
                     onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = 'none';
+                      e.currentTarget.style.display = 'none';
                     }}
                   />
                 </div>

@@ -218,7 +218,7 @@ interface PersonCardProps {
   generationOffset?: number;
 }
 
-const PersonCard = memo(function PersonCard({
+export const PersonCard = memo(function PersonCard({
   node,
   zoomLevel,
   isSelected,
@@ -231,31 +231,45 @@ const PersonCard = memo(function PersonCard({
   generationOffset = 0,
 }: PersonCardProps) {
   const { person, x, y, isCollapsed, hasChildren } = node;
-  const style = getCardStyle(person);
   // Use relative generation for color/scale when viewing a branch
   const isBranch = generationOffset > 0;
   const relativeGeneration = Math.max(1, (person.generation ?? 1) - generationOffset);
   const genColor = getGenerationColor(relativeGeneration, isBranch);
-  const initials = getInitials(person.display_name);
   const selectedRing = isSelected ? 'ring-2 ring-primary ring-offset-2' : '';
   const spouseBadge = node.spouseOrder ? `Vợ ${node.spouseOrder}` : null;
 
-  // Year/status display
-  const birthYear = person.birth_year;
-  const deathYear = person.death_year;
-  const isLiving = person.is_living !== false;
-  let yearText: string;
-  if (birthYear && deathYear) {
-    yearText = `${birthYear} - ${deathYear}`;
-  } else if (birthYear && isLiving) {
-    yearText = `${birthYear} - nay`;
-  } else if (birthYear && !isLiving) {
-    yearText = `${birthYear} - ?`;
-  } else if (!birthYear && deathYear) {
-    yearText = `? - ${deathYear}`;
-  } else {
-    yearText = isLiving ? 'Còn sống' : 'Đã mất';
-  }
+  // Keep card dimensions and the resize callback stable across all zoom levels.
+  // The callback used to be declared only in the full-zoom branch, which changed
+  // the hook order whenever the user crossed a zoom threshold.
+  const cardW = customSize?.w ?? CARD_W;
+  const cardH = customSize?.h ?? CARD_H;
+  const handleResizeStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (!onResize) return;
+    const startX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const startY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    const startW = cardW;
+    const startH = cardH;
+
+    const onMove = (ev: MouseEvent | TouchEvent) => {
+      const curX = 'touches' in ev ? ev.touches[0].clientX : ev.clientX;
+      const curY = 'touches' in ev ? ev.touches[0].clientY : ev.clientY;
+      const newW = Math.max(100, startW + (curX - startX) / treeScale);
+      const newH = Math.max(40, startH + (curY - startY) / treeScale);
+      onResize(person.id, Math.round(newW), Math.round(newH));
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.removeEventListener('touchmove', onMove);
+      document.removeEventListener('touchend', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onUp);
+  }, [onResize, cardW, cardH, person.id, treeScale]);
 
   if (zoomLevel === 'mini') {
     const dotColor = person.gender === GENDER.MALE
@@ -304,40 +318,8 @@ const PersonCard = memo(function PersonCard({
   }
 
   // Full zoom level
-  const cardW = customSize?.w ?? CARD_W;
-  const cardH = customSize?.h ?? CARD_H;
   const fontScale = Math.min(cardW / CARD_W, cardH / CARD_H);
   const fontSize = Math.max(9, Math.min(18, 11 * fontScale));
-  const genFontSize = Math.max(7, Math.min(14, 8 * fontScale));
-
-  // Resize handler
-  const handleResizeStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!onResize) return;
-    const startX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const startY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    const startW = cardW;
-    const startH = cardH;
-
-    const onMove = (ev: MouseEvent | TouchEvent) => {
-      const curX = 'touches' in ev ? ev.touches[0].clientX : ev.clientX;
-      const curY = 'touches' in ev ? ev.touches[0].clientY : ev.clientY;
-      const newW = Math.max(100, startW + (curX - startX) / treeScale);
-      const newH = Math.max(40, startH + (curY - startY) / treeScale);
-      onResize(person.id, Math.round(newW), Math.round(newH));
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.removeEventListener('touchmove', onMove);
-      document.removeEventListener('touchend', onUp);
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.addEventListener('touchmove', onMove, { passive: false });
-    document.addEventListener('touchend', onUp);
-  }, [onResize, cardW, cardH, person.id, treeScale]);
 
   return (
     <>
@@ -674,53 +656,6 @@ const ConnectionsLayer = memo(function ConnectionsLayer({ connections, offsetX }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Generation Headers
-// ═══════════════════════════════════════════════════════════════════════════
-
-interface GenerationHeadersProps {
-  nodes: TreeNodeData[];
-  offsetX: number;
-}
-
-const GenerationHeaders = memo(function GenerationHeaders({ nodes }: GenerationHeadersProps) {
-  const generations = useMemo(() => {
-    const genMap = new Map<number, { y: number; count: number }>();
-    for (const node of nodes) {
-      const gen = node.person.generation || 1;
-      const existing = genMap.get(gen);
-      if (!existing || node.y < existing.y) {
-        genMap.set(gen, {
-          y: node.y,
-          count: (existing?.count ?? 0) + 1,
-        });
-      } else {
-        genMap.set(gen, { ...existing, count: existing.count + 1 });
-      }
-    }
-    return Array.from(genMap.entries())
-      .map(([gen, data]) => ({ gen, ...data }))
-      .sort((a, b) => a.gen - b.gen);
-  }, [nodes]);
-
-  return (
-    <div className="absolute left-0 top-0 bottom-0 pointer-events-none z-10" style={{ width: 56 }}>
-      {generations.map(({ gen, y, count }) => (
-        <div
-          key={gen}
-          className="absolute flex flex-col items-center justify-center"
-          style={{ left: 4, top: y, width: 48, height: CARD_H }}
-        >
-          <div className="bg-white/80 backdrop-blur-sm border border-slate-200 rounded-lg px-2 py-1 text-center shadow-sm">
-            <span className="text-[10px] font-semibold text-slate-600 block leading-none">Đời {gen}</span>
-            <span className="text-[8px] text-slate-400 block leading-none mt-0.5">{count} người</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
 // Minimap Component
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1014,17 +949,6 @@ export function buildTreeLayout(
     return result;
   };
 
-  const getVisibleWives = (personId: string): string[] => {
-    const fams = getPositionedFamilyGroupsAsFather(personId);
-    const result: string[] = [];
-    for (const fam of fams) {
-      if (fam.spouseId && !result.includes(fam.spouseId)) {
-        result.push(fam.spouseId);
-      }
-    }
-    return result;
-  };
-
   // Wives will be positioned adjacent to husband — mark them
   const positionedAsWife = new Set<string>();
   for (const p of visiblePeople) {
@@ -1285,7 +1209,6 @@ export function buildTreeLayout(
   let minX = Infinity, maxX = -Infinity, maxY = 0;
   let firstGenerationMinX = Infinity, firstGenerationMaxX = -Infinity;
   for (const n of nodes) {
-    const nW = getW(n.person.id);
     const nH = getH(n.person.id);
     const summaryBottom = n.isCollapsed && n.hasChildren
       ? COLLAPSED_SUMMARY_GAP + COLLAPSED_SUMMARY_H
