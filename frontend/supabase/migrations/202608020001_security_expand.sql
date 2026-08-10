@@ -309,20 +309,6 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_person_capabilities(person_id uuid)
-RETURNS TABLE(can_view_sensitive boolean, can_suggest boolean, can_edit boolean, can_delete boolean)
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = pg_catalog, public, auth
-AS $$
-  SELECT
-    public.can_view_sensitive_person(person_id),
-    public.is_active_member() AND EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = person_id),
-    public.can_edit_person(person_id),
-    public.is_current_user_admin();
-$$;
-
 CREATE OR REPLACE FUNCTION public.admin_list_profiles()
 RETURNS SETOF public.profiles
 LANGUAGE plpgsql
@@ -661,32 +647,6 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.create_contribution(target_id uuid, change_type text, changes jsonb, reason text)
-RETURNS public.contributions
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, auth
-AS $$
-DECLARE result public.contributions; author_profile public.profiles;
-BEGIN
-  SELECT * INTO author_profile FROM public.profiles WHERE user_id = auth.uid();
-  IF NOT FOUND OR NOT coalesce(author_profile.is_verified, false) OR coalesce(author_profile.is_suspended, false) THEN
-    RAISE EXCEPTION 'active member required' USING ERRCODE = '42501';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = target_id) THEN
-    RAISE EXCEPTION 'target person is not visible' USING ERRCODE = '42501';
-  END IF;
-  IF change_type NOT IN ('create','update','delete') THEN RAISE EXCEPTION 'invalid contribution type'; END IF;
-  -- Contributions are untrusted input too.  Reuse the same allowlist and
-  -- privacy-domain validation as the secure person mutation RPC.
-  PERFORM public.assert_person_payload(coalesce(changes, '{}'::jsonb));
-  INSERT INTO public.contributions(author_id, target_person, change_type, changes, reason)
-  VALUES (author_profile.id, target_id, change_type, coalesce(changes, '{}'::jsonb), reason)
-  RETURNING * INTO result;
-  RETURN result;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION public.admin_review_contribution(contribution_id uuid, status text, review_notes text)
 RETURNS public.contributions
 LANGUAGE plpgsql
@@ -921,6 +881,49 @@ WITH (security_barrier = true)
 AS SELECT c.* FROM public.children c
 WHERE EXISTS (SELECT 1 FROM public.families_visible f WHERE f.id = c.family_id)
   AND EXISTS (SELECT 1 FROM public.people_visible p WHERE p.id = c.person_id);
+
+-- These functions depend on the privacy projection views above.  Keep them
+-- after the view definitions so PostgreSQL can resolve the relations while
+-- creating the SQL/PLpgSQL functions on a fresh database.
+CREATE OR REPLACE FUNCTION public.get_person_capabilities(person_id uuid)
+RETURNS TABLE(can_view_sensitive boolean, can_suggest boolean, can_edit boolean, can_delete boolean)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $$
+  SELECT
+    public.can_view_sensitive_person(person_id),
+    public.is_active_member() AND EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = person_id),
+    public.can_edit_person(person_id),
+    public.is_current_user_admin();
+$$;
+
+CREATE OR REPLACE FUNCTION public.create_contribution(target_id uuid, change_type text, changes jsonb, reason text)
+RETURNS public.contributions
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $$
+DECLARE result public.contributions; author_profile public.profiles;
+BEGIN
+  SELECT * INTO author_profile FROM public.profiles WHERE user_id = auth.uid();
+  IF NOT FOUND OR NOT coalesce(author_profile.is_verified, false) OR coalesce(author_profile.is_suspended, false) THEN
+    RAISE EXCEPTION 'active member required' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = target_id) THEN
+    RAISE EXCEPTION 'target person is not visible' USING ERRCODE = '42501';
+  END IF;
+  IF change_type NOT IN ('create','update','delete') THEN RAISE EXCEPTION 'invalid contribution type'; END IF;
+  -- Contributions are untrusted input too.  Reuse the same allowlist and
+  -- privacy-domain validation as the secure person mutation RPC.
+  PERFORM public.assert_person_payload(coalesce(changes, '{}'::jsonb));
+  INSERT INTO public.contributions(author_id, target_person, change_type, changes, reason)
+  VALUES (author_profile.id, target_id, change_type, coalesce(changes, '{}'::jsonb), reason)
+  RETURNING * INTO result;
+  RETURN result;
+END;
+$$;
 
 REVOKE ALL ON FUNCTION public.is_active_member() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_person_in_subtree(uuid,uuid) FROM PUBLIC;
