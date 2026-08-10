@@ -233,7 +233,10 @@ export default function AdminSettingsPage() {
         return;
       }
 
-      setRestoreResult({ success: true, message: 'Khôi phục dữ liệu thành công! Trang sẽ tải lại sau 3 giây...' });
+      const partialWarning = data.partial && Array.isArray(data.warnings) && data.warnings.length > 0
+        ? ` Lưu ý: đây là restore một phần (${data.warnings.length} cảnh báo); các bảng vắng trong file được giữ nguyên.`
+        : '';
+      setRestoreResult({ success: true, message: `Khôi phục dữ liệu thành công!${partialWarning} Trang sẽ tải lại sau 3 giây...` });
       setRestorePassword('');
       setRestoreStep(0);
       setRestoreFile(null);
