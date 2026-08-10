@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useEvents, useDeleteEvent } from '@/hooks/use-events';
 import { usePeople } from '@/hooks/use-people';
@@ -82,10 +82,22 @@ export default function EventsPage() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [calendarMonth, setCalendarMonth] = useState(new Date().getMonth() + 1);
-  const [calendarYear, setCalendarYear] = useState(new Date().getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState<number | null>(null);
+  const [calendarYear, setCalendarYear] = useState<number | null>(null);
+
+  // Read the current date after hydration so static SSR output stays stable.
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      const now = new Date();
+      setCalendarMonth(now.getMonth() + 1);
+      setCalendarYear(now.getFullYear());
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
 
   const isLoading = eventsLoading || peopleLoading;
+  const isCalendarReady = calendarMonth !== null && calendarYear !== null;
 
   const peopleMap = useMemo(() => {
     const map = new Map<string, typeof people extends (infer T)[] | undefined ? T : never>();
@@ -95,7 +107,7 @@ export default function EventsPage() {
 
   // Compute upcoming events (next 60 days)
   const upcomingEvents = useMemo<UpcomingEvent[]>(() => {
-    if (!events || !people) return [];
+    if (!events || !people || !isCalendarReady) return [];
 
     const now = new Date();
     now.setHours(0, 0, 0, 0);
@@ -127,11 +139,11 @@ export default function EventsPage() {
     }
 
     return results.sort((a, b) => a.daysUntil - b.daysUntil);
-  }, [events, peopleMap]);
+  }, [events, people, peopleMap, isCalendarReady]);
 
   // Auto-generate giỗ events from deceased people with death_lunar (fix m2: mark as isAuto)
   const autoGioEvents = useMemo<UpcomingEvent[]>(() => {
-    if (!people || !events) return [];
+    if (!people || !events || !isCalendarReady) return [];
 
     const now = new Date();
     now.setHours(0, 0, 0, 0);
@@ -167,7 +179,7 @@ export default function EventsPage() {
     }
 
     return results.sort((a, b) => a.daysUntil - b.daysUntil);
-  }, [people, events]);
+  }, [people, events, isCalendarReady]);
 
   const allUpcoming = useMemo(() => {
     const merged = [...upcomingEvents, ...autoGioEvents];
@@ -182,6 +194,8 @@ export default function EventsPage() {
   }, [events, typeFilter]);
 
   const navigateMonth = (dir: number) => {
+    if (calendarMonth === null || calendarYear === null) return;
+
     let m = calendarMonth + dir;
     let y = calendarYear;
     if (m > 12) { m = 1; y++; }
@@ -296,7 +310,11 @@ export default function EventsPage() {
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <CardTitle className="text-base">
-                  {MONTHS_VI[calendarMonth - 1]} {calendarYear}
+                  {isCalendarReady ? (
+                    `${MONTHS_VI[calendarMonth - 1]} ${calendarYear}`
+                  ) : (
+                    <Skeleton className="h-5 w-24" />
+                  )}
                 </CardTitle>
                 <Button variant="ghost" size="icon" onClick={() => navigateMonth(1)}>
                   <ChevronRight className="h-4 w-4" />
@@ -304,7 +322,7 @@ export default function EventsPage() {
               </div>
             </CardHeader>
             <CardContent>
-              {isLoading ? (
+              {isLoading || !isCalendarReady ? (
                 <Skeleton className="h-[400px] w-full" />
               ) : (
                 <CalendarGrid
