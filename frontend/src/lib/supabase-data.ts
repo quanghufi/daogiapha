@@ -10,6 +10,12 @@ import type {
 // People CRUD
 // ═══════════════════════════════════════════════════════════════════════════
 
+function sanitizeCreatePersonInput(input: CreatePersonInput): CreatePersonInput {
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [key, value === '' ? null : value]),
+  ) as CreatePersonInput;
+}
+
 export async function getPeople(): Promise<Person[]> {
   const { data, error } = await supabase
     .from('people_visible')
@@ -37,12 +43,38 @@ export async function getPerson(id: string): Promise<Person | null> {
 
 export async function createPerson(input: CreatePersonInput): Promise<Person> {
   // Convert empty strings to null so PostgreSQL typed columns (DATE, URL) don't reject them
-  const sanitized = Object.fromEntries(
-    Object.entries(input).map(([k, v]) => [k, v === '' ? null : v])
-  ) as CreatePersonInput;
+  const sanitized = sanitizeCreatePersonInput(input);
 
   const { data, error } = await supabase.rpc('create_root_person', {
     person_data: sanitized,
+  });
+
+  if (error) throw error;
+  return data;
+}
+
+export async function createChildPerson(
+  input: CreatePersonInput,
+  fatherId: string | null,
+  motherId: string | null,
+): Promise<Person> {
+  const { data, error } = await supabase.rpc('create_child_person', {
+    person_data: sanitizeCreatePersonInput(input),
+    father_id: fatherId,
+    mother_id: motherId,
+  });
+
+  if (error) throw error;
+  return data;
+}
+
+export async function createSpousePerson(
+  input: CreatePersonInput,
+  anchorPersonId: string,
+): Promise<Person> {
+  const { data, error } = await supabase.rpc('create_spouse_person', {
+    person_data: sanitizeCreatePersonInput(input),
+    anchor_person_id: anchorPersonId,
   });
 
   if (error) throw error;
@@ -764,7 +796,6 @@ export async function getContribution(id: string): Promise<Contribution | null> 
 }
 
 export async function createContribution(input: {
-  author_id: string;
   target_person: string;
   change_type: Contribution['change_type'];
   changes: Record<string, unknown>;
@@ -916,24 +947,9 @@ export async function getRecentActivities(limit = 15): Promise<RecentActivity[]>
   // 2. Recent contributions
   const { data: recentContribs } = await supabase
     .from('contributions')
-    .select('id, field_name, new_value, status, created_at, person:people!contributions_person_id_fkey(display_name)')
+    .select('id, target_person, change_type, changes, status, created_at')
     .order('created_at', { ascending: false })
     .limit(5);
-
-  if (recentContribs) {
-    for (const c of recentContribs) {
-      const personName = (c.person as unknown as { display_name: string })?.display_name || 'Không rõ';
-      const statusLabel = c.status === 'approved' ? 'đã duyệt' : c.status === 'rejected' ? 'bị từ chối' : 'chờ duyệt';
-      activities.push({
-        id: `contrib-${c.id}`,
-        type: 'contribution',
-        title: `Đề xuất sửa ${c.field_name} của ${personName}`,
-        description: `Trạng thái: ${statusLabel}`,
-        timestamp: c.created_at,
-        link: '/contributions',
-      });
-    }
-  }
 
   // 3. Recent events
   const { data: recentEvents } = await supabase
@@ -957,19 +973,61 @@ export async function getRecentActivities(limit = 15): Promise<RecentActivity[]>
   // 4. Recent achievements
   const { data: recentAchievements } = await supabase
     .from('achievements')
-    .select('id, title, created_at, person:people!achievements_person_id_fkey(display_name)')
+    .select('id, person_id, title, created_at')
     .order('created_at', { ascending: false })
     .limit(5);
 
-  if (recentAchievements) {
-    for (const a of recentAchievements) {
-      const personName = (a.person as unknown as { display_name: string })?.display_name || '';
+  const relatedPersonIds = [
+    ...(recentContribs ?? []).map((contribution) => contribution.target_person),
+    ...(recentAchievements ?? []).map((achievement) => achievement.person_id),
+  ].filter((id): id is string => Boolean(id));
+
+  const personNames = new Map<string, string>();
+  if (relatedPersonIds.length > 0) {
+    const { data: visiblePeople } = await supabase
+      .from('people_visible')
+      .select('id, display_name')
+      .in('id', [...new Set(relatedPersonIds)]);
+
+    for (const person of visiblePeople ?? []) {
+      personNames.set(person.id, person.display_name);
+    }
+  }
+
+  if (recentContribs) {
+    for (const contribution of recentContribs) {
+      const personName = personNames.get(contribution.target_person) ?? 'Không rõ';
+      const statusLabel = contribution.status === 'approved'
+        ? 'đã duyệt'
+        : contribution.status === 'rejected'
+          ? 'bị từ chối'
+          : 'chờ duyệt';
+      const changedFields = Object.keys(contribution.changes ?? {});
+      const changeLabel = contribution.change_type === 'update'
+        ? `sửa ${changedFields.join(', ') || 'thông tin'}`
+        : contribution.change_type === 'delete'
+          ? 'xóa'
+          : 'thêm mới';
       activities.push({
-        id: `achievement-${a.id}`,
+        id: `contrib-${contribution.id}`,
+        type: 'contribution',
+        title: `Đề xuất ${changeLabel} của ${personName}`,
+        description: `Trạng thái: ${statusLabel}`,
+        timestamp: contribution.created_at,
+        link: '/contributions',
+      });
+    }
+  }
+
+  if (recentAchievements) {
+    for (const achievement of recentAchievements) {
+      const personName = personNames.get(achievement.person_id) ?? '';
+      activities.push({
+        id: `achievement-${achievement.id}`,
         type: 'achievement',
-        title: `Vinh danh: ${a.title}`,
+        title: `Vinh danh: ${achievement.title}`,
         description: personName ? `Dành cho ${personName}` : undefined,
-        timestamp: a.created_at,
+        timestamp: achievement.created_at,
         link: '/achievements',
       });
     }

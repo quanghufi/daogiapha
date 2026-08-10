@@ -13,6 +13,8 @@ import {
   getPeople,
   getPerson,
   createPerson,
+  createChildPerson,
+  createSpousePerson,
   updatePerson,
   deletePerson,
   searchPeople,
@@ -82,6 +84,46 @@ export function useCreatePerson() {
     mutationFn: (input: CreatePersonInput) => createPerson(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useCreateChildPerson() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      input,
+      fatherId,
+      motherId,
+    }: {
+      input: CreatePersonInput;
+      fatherId: string | null;
+      motherId: string | null;
+    }) => createChildPerson(input, fatherId, motherId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['families'] });
+      queryClient.invalidateQueries({ queryKey: ['tree'] });
+    },
+  });
+}
+
+export function useCreateSpousePerson() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      input,
+      anchorPersonId,
+    }: {
+      input: CreatePersonInput;
+      anchorPersonId: string;
+    }) => createSpousePerson(input, anchorPersonId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['families'] });
+      queryClient.invalidateQueries({ queryKey: ['tree'] });
     },
   });
 }

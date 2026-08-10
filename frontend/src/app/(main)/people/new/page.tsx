@@ -9,8 +9,8 @@
 'use client';
 
 import { useState } from 'react';
-import { useCreatePerson } from '@/hooks/use-people';
-import { useAddPersonToParentFamily } from '@/hooks/use-families';
+import { useCreateChildPerson, useCreatePerson } from '@/hooks/use-people';
+import { useAuth } from '@/components/auth/auth-provider';
 import { PersonForm } from '@/components/people/person-form';
 import { PersonCombobox } from '@/components/shared/person-combobox';
 import { Button } from '@/components/ui/button';
@@ -26,8 +26,9 @@ import type { SearchPerson } from '@/types';
 
 export default function NewPersonPage() {
   const router = useRouter();
-  const createMutation = useCreatePerson();
-  const addToParentMutation = useAddPersonToParentFamily();
+  const { profile, isLoading: authLoading } = useAuth();
+  const createRootMutation = useCreatePerson();
+  const createChildMutation = useCreateChildPerson();
 
   const [selectedFather, setSelectedFather] = useState<SearchPerson | null>(null);
   const [selectedMother, setSelectedMother] = useState<SearchPerson | null>(null);
@@ -41,16 +42,26 @@ export default function NewPersonPage() {
 
   const handleSubmit = async (data: PersonFormData) => {
     try {
-      const person = await createMutation.mutateAsync(data);
+      if (!profile) {
+        toast.error('Không thể xác minh quyền tạo thành viên');
+        return;
+      }
 
-      // Link to parent family if father or mother was selected
-      if (selectedFather || selectedMother) {
-        await addToParentMutation.mutateAsync({
+      const hasParentAnchor = Boolean(selectedFather || selectedMother);
+      const isScopedEditor = profile?.role === 'editor' && Boolean(profile.edit_root_person_id);
+
+      if (!hasParentAnchor && isScopedEditor) {
+        toast.error('Editor theo nhánh phải chọn ít nhất một cha hoặc mẹ trong phạm vi được phép');
+        return;
+      }
+
+      const person = hasParentAnchor
+        ? await createChildMutation.mutateAsync({
+          input: data,
           fatherId: selectedFather?.id || null,
           motherId: selectedMother?.id || null,
-          childPersonId: person.id,
-        });
-      }
+        })
+        : await createRootMutation.mutateAsync(data);
 
       toast.success('Đã thêm thành công');
       router.push(`/people/${person.id}`);
@@ -61,7 +72,7 @@ export default function NewPersonPage() {
     }
   };
 
-  const isLoading = createMutation.isPending || addToParentMutation.isPending;
+  const isLoading = authLoading || createRootMutation.isPending || createChildMutation.isPending;
 
   return (
     <div className="container mx-auto p-4 max-w-4xl space-y-6">

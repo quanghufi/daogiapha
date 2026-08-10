@@ -10,7 +10,7 @@
 
 import { use } from 'react';
 import { usePerson, useDeletePerson } from '@/hooks/use-people';
-import { useCanEditPerson } from '@/hooks/use-can-edit';
+import { usePersonCapabilities } from '@/hooks/use-person-capabilities';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { AvatarUpload } from '@/components/people/avatar-upload';
@@ -40,12 +40,12 @@ import {
   MessageCircle,
   Facebook,
   Briefcase,
+  Send,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getZodiacYear } from '@/types';
-import { useAuth } from '@/components/auth/auth-provider';
 import { FamilyRelationsCard } from '@/components/people/family-relations-card';
 
 interface PageProps {
@@ -57,10 +57,15 @@ export default function PersonDetailPage({ params }: PageProps) {
   const router = useRouter();
   const { data: person, isLoading, error } = usePerson(id);
   const deleteMutation = useDeletePerson();
-  const { data: canEdit = false } = useCanEditPerson(id);
-  const { isEditor } = useAuth();
+  const { data: capabilities } = usePersonCapabilities(id);
+  const { canViewSensitive, canSuggest, canEdit, canDelete } = capabilities;
 
   const handleDelete = async () => {
+    if (!canDelete) {
+      toast.error('Bạn không có quyền xóa thành viên này');
+      return;
+    }
+
     try {
       await deleteMutation.mutateAsync(id);
       toast.success('Đã xóa thành công');
@@ -154,39 +159,51 @@ export default function PersonDetailPage({ params }: PageProps) {
                 </p>
               )}
 
-              {canEdit && (
+              {(canSuggest || canEdit || canDelete) && (
                 <div className="flex gap-2 mt-4">
-                  <Button asChild size="sm">
-                    <Link href={`/people/${id}/edit`}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      Chỉnh sửa
-                    </Link>
-                  </Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant="destructive" size="sm">
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        Xóa
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Xác nhận xóa?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Bạn có chắc muốn xóa {person.display_name}? Hành động này không thể hoàn tác.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Hủy</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={handleDelete}
-                          disabled={deleteMutation.isPending}
-                        >
-                          {deleteMutation.isPending ? 'Đang xóa...' : 'Xóa'}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                  {canSuggest && (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/contributions?person=${id}&open=1`}>
+                        <Send className="h-4 w-4 mr-2" />
+                        Gửi đề xuất
+                      </Link>
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button asChild size="sm">
+                      <Link href={`/people/${id}/edit`}>
+                        <Pencil className="h-4 w-4 mr-2" />
+                        Chỉnh sửa
+                      </Link>
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="destructive" size="sm">
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          Xóa
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Xác nhận xóa?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Bạn có chắc muốn xóa {person.display_name}? Hành động này không thể hoàn tác.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Hủy</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={handleDelete}
+                            disabled={deleteMutation.isPending}
+                          >
+                            {deleteMutation.isPending ? 'Đang xóa...' : 'Xóa'}
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
                 </div>
               )}
             </div>
@@ -255,13 +272,13 @@ export default function PersonDetailPage({ params }: PageProps) {
           </CardContent>
         </Card>
 
-        {/* Contact Info — only visible to editor/admin */}
-        {isEditor && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Liên hệ</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        {/* Contact info follows the database sensitive-field capability. */}
+        {canViewSensitive && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Liên hệ</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
             {person.phone && (
               <div className="flex items-center gap-2">
                 <Phone className="h-4 w-4 text-muted-foreground" />
@@ -301,8 +318,8 @@ export default function PersonDetailPage({ params }: PageProps) {
             {!person.phone && !person.email && !person.zalo && !person.facebook && !person.address && (
               <p className="text-muted-foreground">Chưa có thông tin liên hệ</p>
             )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
         )}
       </div>
 

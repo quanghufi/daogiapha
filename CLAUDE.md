@@ -112,7 +112,7 @@ frontend/src/
 │   ├── use-events.ts               # Events
 │   ├── use-media.ts                # Media/photos
 │   ├── use-profiles.ts             # User profiles
-│   ├── use-can-edit.ts             # Subtree edit permission (FR-508/510)
+│   ├── use-person-capabilities.ts  # Database-backed person capabilities
 │   └── use-mobile.ts               # Mobile viewport detection
 ├── lib/
 │   ├── supabase.ts                 # Supabase client (browser + server)

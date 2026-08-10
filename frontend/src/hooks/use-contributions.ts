@@ -56,7 +56,6 @@ export function useCreateContribution() {
 
   return useMutation({
     mutationFn: (input: {
-      author_id: string;
       target_person: string;
       change_type: Contribution['change_type'];
       changes: Record<string, unknown>;
