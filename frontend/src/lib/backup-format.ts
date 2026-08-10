@@ -103,6 +103,14 @@ function parseV2(data: unknown): BackupFileV2 {
     throw new Error('Backup included_tables contains an unknown or duplicate table');
   }
 
+  const countKeys = Object.keys(parsed.counts);
+  if (countKeys.some(table => !backupTableSet.has(table)) || countKeys.length !== BACKUP_TABLES.length) {
+    throw new Error('Backup counts contains an unknown or missing table');
+  }
+  if (BACKUP_TABLES.some((table) => !included.includes(table) && parsed.counts[table] !== 0)) {
+    throw new Error('Backup counts includes rows for a table not listed in included_tables');
+  }
+
   const tables: Partial<Record<BackupTable, Record<string, unknown>[]>> = {};
   for (const [table, rows] of Object.entries(parsed.tables)) {
     if (!backupTableSet.has(table)) throw new Error(`Unknown backup table: ${table}`);
@@ -149,10 +157,14 @@ export async function normalizeBackup(data: unknown): Promise<NormalizedBackup> 
   if (data && typeof data === 'object' && (data as Record<string, unknown>).version === '2.0') {
     const backup = parseV2(data);
     const missing = BACKUP_TABLES.filter(table => !backup.included_tables.includes(table));
+    const profilesPreserved = backup.included_tables.includes('profiles');
     return {
       backup,
-      partial: missing.length > 0,
-      warnings: missing.map(table => `Bảng ${table} không có trong backup; dữ liệu hiện tại sẽ được giữ nguyên.`),
+      partial: missing.length > 0 || profilesPreserved,
+      warnings: [
+        ...missing.map(table => `Bảng ${table} không có trong backup; dữ liệu hiện tại sẽ được giữ nguyên.`),
+        ...(profilesPreserved ? ['Bảng profiles được bảo toàn; role/trạng thái tài khoản không được restore từ backup.'] : []),
+      ],
     };
   }
 

@@ -12,6 +12,28 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS avatar_path text;
 ALTER TABLE public.media ADD COLUMN IF NOT EXISTS storage_path text;
 ALTER TABLE public.clan_documents ADD COLUMN IF NOT EXISTS file_path text;
 
+-- Keep contribution history when an approved delete removes its target.  The
+-- review RPC records the approval after the person mutation, so a cascading
+-- FK would delete the contribution row before its status could be persisted.
+DO $$
+DECLARE target_fk text;
+BEGIN
+  SELECT c.conname
+  INTO target_fk
+  FROM pg_catalog.pg_constraint c
+  WHERE c.conrelid = 'public.contributions'::regclass
+    AND c.confrelid = 'public.people'::regclass
+    AND c.contype = 'f'
+  LIMIT 1;
+  IF target_fk IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.contributions DROP CONSTRAINT %I', target_fk);
+  END IF;
+  ALTER TABLE public.contributions
+    ADD CONSTRAINT contributions_target_person_fkey
+    FOREIGN KEY (target_person) REFERENCES public.people(id) ON DELETE SET NULL;
+END;
+$$;
+
 -- Privacy values are part of the authorization contract, not presentation
 -- metadata.  Normalize legacy NULLs, then enforce the closed 0..2 domain.
 UPDATE public.people SET privacy_level = 0 WHERE privacy_level IS NULL;
@@ -131,7 +153,14 @@ AS $$
     FROM scope AS current_scope
     JOIN relationship_edges AS edge ON edge.source_id = current_scope.id
   )
-  SELECT root_id IS NOT NULL
+  SELECT EXISTS (
+       SELECT 1
+       FROM public.profiles active_profile
+       WHERE active_profile.user_id = auth.uid()
+         AND coalesce(active_profile.is_verified, false)
+         AND NOT coalesce(active_profile.is_suspended, false)
+     )
+     AND root_id IS NOT NULL
      AND target_id IS NOT NULL
      AND EXISTS (SELECT 1 FROM scope WHERE id = target_id);
 $$;
@@ -265,6 +294,9 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'authentication required' USING ERRCODE = '42501';
   END IF;
+  IF NOT public.is_active_member() THEN
+    RAISE EXCEPTION 'active member required' USING ERRCODE = '42501';
+  END IF;
   UPDATE public.profiles p
   SET full_name = COALESCE(update_own_profile.full_name, p.full_name),
       avatar_url = update_own_profile.avatar_url,
@@ -286,7 +318,7 @@ SET search_path = pg_catalog, public, auth
 AS $$
   SELECT
     public.can_view_sensitive_person(person_id),
-    public.is_active_member() AND EXISTS (SELECT 1 FROM public.people p WHERE p.id = person_id),
+    public.is_active_member() AND EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = person_id),
     public.can_edit_person(person_id),
     public.is_current_user_admin();
 $$;
@@ -386,6 +418,9 @@ BEGIN
     IF jsonb_typeof(payload->'privacy_level') <> 'number' THEN
       RAISE EXCEPTION 'privacy_level must be an integer from 0 through 2';
     END IF;
+    IF (payload->>'privacy_level') !~ '^[0-2]$' THEN
+      RAISE EXCEPTION 'privacy_level must be an integer from 0 through 2';
+    END IF;
     BEGIN
       requested_privacy_level := (payload->>'privacy_level')::integer;
     EXCEPTION
@@ -457,7 +492,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $$
-DECLARE result public.people; v_family_id uuid; family_handle text;
+DECLARE result public.people; v_family_id uuid; family_handle text; father_gender smallint; mother_gender smallint;
 BEGIN
   IF create_child_person.father_id IS NULL AND create_child_person.mother_id IS NULL THEN
     RAISE EXCEPTION 'at least one parent anchor is required';
@@ -469,6 +504,14 @@ BEGIN
   IF create_child_person.mother_id IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM public.people p WHERE p.id = create_child_person.mother_id) THEN
     RAISE EXCEPTION 'mother not found';
+  END IF;
+  SELECT p.gender INTO father_gender FROM public.people p WHERE p.id = create_child_person.father_id;
+  SELECT p.gender INTO mother_gender FROM public.people p WHERE p.id = create_child_person.mother_id;
+  IF create_child_person.father_id IS NOT NULL AND father_gender IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'father must be male';
+  END IF;
+  IF create_child_person.mother_id IS NOT NULL AND mother_gender IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'mother must be female';
   END IF;
   IF (create_child_person.father_id IS NOT NULL
       AND NOT public.can_edit_person(create_child_person.father_id))
@@ -507,12 +550,16 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $$
-DECLARE result public.people; anchor_gender smallint; family_id uuid;
+DECLARE result public.people; anchor_gender smallint; spouse_gender smallint; family_id uuid;
 BEGIN
   IF NOT public.can_edit_person(anchor_person_id) THEN RAISE EXCEPTION 'anchor is outside the editable subtree' USING ERRCODE = '42501'; END IF;
   SELECT gender INTO anchor_gender FROM public.people WHERE id = anchor_person_id;
   IF anchor_gender IS NULL THEN RAISE EXCEPTION 'anchor not found'; END IF;
   SELECT public.insert_person_from_json(person_data) INTO result;
+  spouse_gender := result.gender;
+  IF spouse_gender IS NULL OR spouse_gender = anchor_gender THEN
+    RAISE EXCEPTION 'spouse genders must differ';
+  END IF;
   IF anchor_gender = 1 THEN
     INSERT INTO public.families(handle, father_id, mother_id) VALUES ('family-'||replace(uuid_generate_v4()::text,'-',''), anchor_person_id, result.id) RETURNING id INTO family_id;
   ELSE
@@ -626,8 +673,13 @@ BEGIN
   IF NOT FOUND OR NOT coalesce(author_profile.is_verified, false) OR coalesce(author_profile.is_suspended, false) THEN
     RAISE EXCEPTION 'active member required' USING ERRCODE = '42501';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.people WHERE id = target_id) THEN RAISE EXCEPTION 'target person not found'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.people_visible visible WHERE visible.id = target_id) THEN
+    RAISE EXCEPTION 'target person is not visible' USING ERRCODE = '42501';
+  END IF;
   IF change_type NOT IN ('create','update','delete') THEN RAISE EXCEPTION 'invalid contribution type'; END IF;
+  -- Contributions are untrusted input too.  Reuse the same allowlist and
+  -- privacy-domain validation as the secure person mutation RPC.
+  PERFORM public.assert_person_payload(coalesce(changes, '{}'::jsonb));
   INSERT INTO public.contributions(author_id, target_person, change_type, changes, reason)
   VALUES (author_profile.id, target_id, change_type, coalesce(changes, '{}'::jsonb), reason)
   RETURNING * INTO result;
@@ -647,8 +699,27 @@ BEGIN
   IF status NOT IN ('approved','rejected') THEN RAISE EXCEPTION 'invalid contribution status'; END IF;
   SELECT * INTO c FROM public.contributions WHERE id = contribution_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'contribution not found'; END IF;
-  IF status = 'approved' AND c.change_type = 'update' THEN
-    PERFORM public.update_person_secure(c.target_person, c.changes);
+  IF c.status IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION 'contribution has already been reviewed' USING ERRCODE = '42501';
+  END IF;
+  IF status = 'approved' THEN
+    IF c.change_type IS NULL OR c.change_type NOT IN ('create', 'update', 'delete') THEN
+      RAISE EXCEPTION 'invalid contribution type';
+    END IF;
+    -- Approval and the contribution status transition are one transaction.
+    -- A create suggestion is intentionally a root person: relationships are
+    -- separate, capability-checked operations and cannot be smuggled through
+    -- the untrusted contribution JSON. Delete is admin-only by construction.
+    IF c.change_type = 'create' THEN
+      PERFORM public.create_root_person(c.changes);
+    ELSIF c.change_type = 'update' THEN
+      PERFORM public.update_person_secure(c.target_person, c.changes);
+    ELSIF c.change_type = 'delete' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.people WHERE id = c.target_person) THEN
+        RAISE EXCEPTION 'contribution target person not found';
+      END IF;
+      PERFORM public.admin_delete_person(c.target_person);
+    END IF;
   END IF;
   UPDATE public.contributions x SET status = admin_review_contribution.status,
     reviewed_by = (SELECT id FROM public.profiles WHERE user_id = auth.uid()), reviewed_at = now(), review_notes = admin_review_contribution.review_notes
@@ -665,10 +736,7 @@ SET search_path = pg_catalog, public, auth
 AS $$
 BEGIN
   IF NOT public.is_current_user_admin() THEN RAISE EXCEPTION 'admin role required' USING ERRCODE = '42501'; END IF;
-  IF backup IS NULL OR backup->>'version' IS NULL THEN RAISE EXCEPTION 'invalid backup payload'; END IF;
-  INSERT INTO public.admin_audit_log(actor_user_id, action, status, counts)
-  VALUES (auth.uid(), 'restore', 'succeeded', jsonb_build_object('tables', coalesce(to_jsonb(replace_tables), '[]'::jsonb)));
-  RETURN jsonb_build_object('version', backup->>'version', 'restored_tables', coalesce(to_jsonb(replace_tables), '[]'::jsonb));
+  RAISE EXCEPTION 'admin safety migration pending; apply 202608020004_admin_safety.sql' USING ERRCODE = '55000';
 END;
 $$;
 
@@ -680,9 +748,7 @@ SET search_path = pg_catalog, public, auth
 AS $$
 BEGIN
   IF NOT public.is_current_user_admin() THEN RAISE EXCEPTION 'admin role required' USING ERRCODE = '42501'; END IF;
-  INSERT INTO public.admin_audit_log(actor_user_id, action, status, counts)
-  VALUES (auth.uid(), 'reset', 'succeeded', '{}'::jsonb);
-  RETURN jsonb_build_object('status', 'validated', 'media_preserved', true);
+  RAISE EXCEPTION 'admin safety migration pending; apply 202608020004_admin_safety.sql' USING ERRCODE = '55000';
 END;
 $$;
 
@@ -833,7 +899,19 @@ WHERE p.user_id = auth.uid() OR public.is_current_user_admin();
 
 CREATE OR REPLACE VIEW public.families_visible
 WITH (security_barrier = true)
-AS SELECT f.* FROM public.families f
+AS SELECT
+  f.id,
+  f.handle,
+  CASE WHEN EXISTS (SELECT 1 FROM public.people_visible p WHERE p.id = f.father_id) THEN f.father_id END AS father_id,
+  CASE WHEN EXISTS (SELECT 1 FROM public.people_visible p WHERE p.id = f.mother_id) THEN f.mother_id END AS mother_id,
+  f.marriage_date,
+  f.marriage_place,
+  f.divorce_date,
+  f.notes,
+  f.sort_order,
+  f.created_at,
+  f.updated_at
+FROM public.families f
 WHERE EXISTS (SELECT 1 FROM public.people_visible p WHERE p.id = f.father_id)
    OR EXISTS (SELECT 1 FROM public.people_visible p WHERE p.id = f.mother_id)
    OR EXISTS (SELECT 1 FROM public.children c JOIN public.people_visible p ON p.id = c.person_id WHERE c.family_id = f.id);

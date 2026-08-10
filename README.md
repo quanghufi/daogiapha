@@ -1,6 +1,6 @@
 # AncestorTree
 
-> **Gia Pha Dien Tu - Họ Đặng làng Kỷ Các, Thach Lam, Ha Tinh**
+> **Gia phả điện tử Đào tộc – Ninh thôn**
 
 Phan mem quan ly gia pha dien tu giup gin giu va truyen thua thong tin dong ho qua cac the he.
 
@@ -52,7 +52,7 @@ git clone https://github.com/Minh-Tam-Solution/AncestorTree.git
 cd AncestorTree
 
 # Install dependencies
-cd frontend && pnpm install
+cd frontend && pnpm install --frozen-lockfile
 
 # Setup environment
 cp .env.local.example .env.local
@@ -60,7 +60,7 @@ cp .env.local.example .env.local
 
 # Start and rebuild the canonical local database (Docker or Podman required)
 pnpm db:start
-pnpm db:reset  # Applies frontend/supabase/migrations/ in order, then seed.sql
+pnpm db:reset  # Applies migrations/ in order, then seed.sql
 
 # Optional database contract tests
 pnpm test:db
@@ -72,7 +72,7 @@ pnpm test:db
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Open [http://localhost:4000](http://localhost:4000)
 
 ## Project Structure
 
@@ -116,16 +116,26 @@ AncestorTree/
 
 ## Database
 
-13 tables across 4 layers:
+15 content tables across 4 layers:
 
 | Layer | Tables | Description |
 |-------|--------|-------------|
 | Core Genealogy | `people`, `families`, `children` | Pha he, quan he gia dinh |
-| Platform | `profiles`, `contributions`, `media`, `events` | Tai khoan, dong gop, su kien |
+| Platform | `profiles`, `contributions`, `media`, `events`, `clan_documents`, `clan_settings` | Tài khoản, đề xuất, media, sự kiện, tài liệu, cài đặt |
 | Culture (v1.3) | `achievements`, `fund_transactions`, `scholarships`, `clan_articles` | Vinh danh, quy, huong uoc |
 | Ceremony (v1.4) | `cau_duong_pools`, `cau_duong_assignments` | Phan cong cau duong le tet |
 
-All tables have Row Level Security (RLS) policies with 4 roles.
+Supabase/PostgreSQL is the security boundary. The application reads the
+`*_visible` projections and writes genealogy data through trusted RPCs. The
+locked role contract is: guest sees only level 0 basics; verified viewers can
+suggest but never edit directly; scoped editors are limited to their subtree;
+global editors and admins have the broader capabilities documented in the
+technical design. Sensitive fields are `phone`, `email`, `zalo`, `facebook`,
+`address`, and `notes`.
+
+The canonical chain is `baseline → Sprint 8 → guest access → security expand →
+application deploy → table lockdown → storage lockdown → admin safety`. The
+legacy SQL archive is immutable and is never a migration source.
 
 ## Documentation
 
@@ -135,10 +145,11 @@ Full SDLC documentation (9 docs, 141KB):
 |-------|-----------|
 | 00-Foundation | Vision, Problem Statement, Market Research, Business Case |
 | 01-Planning | BRD (77 FRs + 17 NFRs), Roadmap |
-| 02-Design | Technical Design (13 tables), UI/UX Design |
+| 02-Design | Technical Design (15 tables), UI/UX Design |
 | 04-Build | Sprint Plan (7.5 sprints) |
 
-See [docs/README.md](./docs/README.md) for full documentation index.
+See [docs/README.md](./docs/README.md) for the full documentation index and
+the [production hardening runbook](./docs/runbooks/supabase-production-hardening.md).
 
 ## Roadmap
 

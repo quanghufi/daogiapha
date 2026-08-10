@@ -2,17 +2,19 @@
 project: AncestorTree
 path: docs/05-test/TEST-PLAN.md
 type: test
-version: 1.0.0
+version: 2.0.0
 updated: 2026-02-24
 owner: "@tester"
-status: draft
+status: active
 ---
 
 # Test Plan
 
 ## Overview
 
-This document outlines the testing strategy for AncestorTree.
+This document is the active verification contract for AncestorTree production
+hardening. It intentionally lists only scripts that exist in
+`frontend/package.json`.
 
 ## Test Categories
 
@@ -20,6 +22,8 @@ This document outlines the testing strategy for AncestorTree.
 - Component rendering
 - Utility functions
 - Form validation
+- Storage path and signed-URL resolution
+- Backup v1/v2 normalization, checksums, and admin route contracts
 
 ### 2. Integration Tests  
 - API integration with Supabase
@@ -30,16 +34,25 @@ This document outlines the testing strategy for AncestorTree.
 - User registration/login
 - Tree navigation
 - Member CRUD operations
+- Viewer privacy masking and contribution deep-link
+- Tree zoom and mapping dialog remount
+- Admin backup/restore/reset and orphan preview flows
+
+### 4. Database contracts
+- pgTAP role/profile authorization
+- people visibility and six-field masking
+- scoped-editor subtree/anchor writes
+- contribution review atomicity and admin operations
+- direct table/storage access lockdown
 
 ## Test Checklist
 
 ### Frontend
-- [ ] Build passes (`pnpm build`)
-- [ ] Dev server runs (`pnpm dev`)
-- [ ] All pages render (/, /login, /register, /tree, /people)
-- [ ] Sidebar navigation works
-- [ ] Mobile responsive
-- [ ] Form validation
+- [ ] `pnpm lint` (0 errors, 0 warnings)
+- [ ] `pnpm typecheck`
+- [ ] `pnpm test:unit --run`
+- [ ] `pnpm build`
+- [ ] `pnpm test:e2e`
 
 ### Authentication
 - [ ] Registration form
@@ -47,7 +60,7 @@ This document outlines the testing strategy for AncestorTree.
 - [ ] Session persistence
 - [ ] Protected routes
 
-### Tree View (Sprint 2)
+### Tree View
 - [ ] Tree rendering
 - [ ] Node interaction
 - [ ] Zoom/pan controls
@@ -62,7 +75,25 @@ This document outlines the testing strategy for AncestorTree.
 
 ```bash
 cd frontend
-pnpm test          # Unit tests
-pnpm test:e2e      # E2E tests
-pnpm test:coverage # With coverage
+pnpm install --frozen-lockfile
+pnpm db:start
+pnpm db:reset
+pnpm lint
+pnpm typecheck
+pnpm test:unit --run
+pnpm test:db
+pnpm build
+pnpm test:e2e
+pnpm db:stop
 ```
+
+`db:start`, `db:reset`, `test:db`, and the local E2E run require Docker or
+Podman. If the runtime is unavailable, record the exact command and error; do
+not mark the database or E2E gate as passed.
+
+`supabase/seed.sql` provisions local-only accounts for the Playwright privacy
+matrix (`viewer@example.test`, `linked-viewer@example.test`,
+`scoped-editor@example.test`, and `admin@example.test`). They all use the
+deterministic password in the seed; set `E2E_PASSWORD` only when overriding it
+for a local test run. These identities and the password must never be used in
+production.

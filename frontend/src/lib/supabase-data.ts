@@ -8,6 +8,14 @@ import type {
 import { STORAGE_BUCKET } from '@/lib/constants';
 import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
 
+export interface PeoplePageFilters {
+  search?: string;
+  generation?: number;
+  chi?: number;
+  gender?: 1 | 2;
+  isLiving?: boolean;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // People CRUD
 // ═══════════════════════════════════════════════════════════════════════════
@@ -53,7 +61,7 @@ async function resolveProfileAvatars(profiles: Profile[]): Promise<Profile[]> {
 export async function getPeople(): Promise<Person[]> {
   const { data, error } = await supabase
     .from('people_visible')
-    .select('*')
+    .select(PEOPLE_LIST_COLUMNS)
     .order('generation', { ascending: true })
     .order('display_name', { ascending: true });
   
@@ -153,7 +161,7 @@ export async function searchPeople(query: string): Promise<SearchPerson[]> {
 export async function getPeopleByGeneration(generation: number): Promise<Person[]> {
   const { data, error } = await supabase
     .from('people_visible')
-    .select('*')
+    .select(PEOPLE_LIST_COLUMNS)
     .eq('generation', generation)
     .order('display_name', { ascending: true });
   
@@ -163,14 +171,29 @@ export async function getPeopleByGeneration(generation: number): Promise<Person[
 
 /** Cursor pagination over the privacy projection.  The cursor is the last
  * stable UUID in the result set, so the database performs the boundary filter. */
-export async function getPeoplePage(cursor: string | null = null, limit = 100): Promise<PeoplePage> {
+export async function getPeoplePage(
+  cursor: string | null = null,
+  limit = 100,
+  filters: PeoplePageFilters = {},
+): Promise<PeoplePage> {
   const safeLimit = Math.min(Math.max(limit, 1), 100);
   let query = supabase
     .from('people_visible')
-    .select('*')
+    .select(PEOPLE_DIRECTORY_COLUMNS)
     .order('id', { ascending: true })
     .limit(safeLimit + 1);
   if (cursor) query = query.gt('id', cursor);
+  if (filters.search?.trim()) {
+    const escaped = filters.search.trim().replace(/[\\%_,]/g, '\\$&');
+    const pattern = `%${escaped}%`;
+    query = query.or(
+      `display_name.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern},address.ilike.${pattern}`,
+    );
+  }
+  if (filters.generation !== undefined) query = query.eq('generation', filters.generation);
+  if (filters.chi !== undefined) query = query.eq('chi', filters.chi);
+  if (filters.gender !== undefined) query = query.eq('gender', filters.gender);
+  if (filters.isLiving !== undefined) query = query.eq('is_living', filters.isLiving);
   const { data, error } = await query;
   if (error) throw error;
   const rows = (data || []) as Person[];
@@ -200,7 +223,7 @@ export async function cascadeGenerationUpdate(personId: string, delta: number): 
 export async function getFamilies(): Promise<Family[]> {
   const { data, error } = await supabase
     .from('families_visible')
-    .select('*')
+    .select(FAMILY_LIST_COLUMNS)
     .order('sort_order', { ascending: true });
   
   if (error) throw error;
@@ -210,7 +233,7 @@ export async function getFamilies(): Promise<Family[]> {
 export async function getFamily(id: string): Promise<Family | null> {
   const { data, error } = await supabase
     .from('families_visible')
-    .select('*')
+    .select(FAMILY_LIST_COLUMNS)
     .eq('id', id)
     .single();
   
@@ -234,7 +257,7 @@ export async function getFamilyChildren(familyId: string): Promise<Person[]> {
   const personIds = data.map(c => c.person_id);
   const { data: people, error: peopleError } = await supabase
     .from('people_visible')
-    .select('*')
+    .select(PEOPLE_LIST_COLUMNS)
     .in('id', personIds);
   
   if (peopleError) throw peopleError;
@@ -282,7 +305,7 @@ export async function getPersonRelations(personId: string): Promise<PersonRelati
     supabase.from('children_visible').select('family_id').eq('person_id', personId),
     supabase
       .from('families_visible')
-      .select('*')
+      .select(FAMILY_LIST_COLUMNS)
       .or(`father_id.eq.${personId},mother_id.eq.${personId}`)
       .order('sort_order', { ascending: true }),
   ]);
@@ -296,7 +319,7 @@ export async function getPersonRelations(personId: string): Promise<PersonRelati
   // Parallel: fetch parent family record + sibling rows + own children rows
   const [parentFamilyRes, siblingRowsRes, ownChildrenRowsRes] = await Promise.all([
     parentFamilyId
-      ? supabase.from('families_visible').select('*').eq('id', parentFamilyId).single()
+      ? supabase.from('families_visible').select(FAMILY_LIST_COLUMNS).eq('id', parentFamilyId).single()
       : Promise.resolve({ data: null, error: null }),
     parentFamilyId
       ? supabase
@@ -345,7 +368,7 @@ export async function getPersonRelations(personId: string): Promise<PersonRelati
   if (personIds.size > 0) {
     const { data: persons, error: personsError } = await supabase
       .from('people_visible')
-      .select('*')
+      .select(PEOPLE_LIST_COLUMNS)
       .in('id', [...personIds]);
     if (personsError) throw personsError;
     for (const p of persons || []) personMap.set(p.id, p);
@@ -444,7 +467,7 @@ export async function createSpouseFamily(
   // Return existing family if one already links these two people (prevents duplicates on double-submit)
   const { data: existing } = await supabase
     .from('families_visible')
-    .select('*')
+    .select(FAMILY_LIST_COLUMNS)
     .eq('father_id', fatherId)
     .eq('mother_id', motherId)
     .maybeSingle();
@@ -467,7 +490,7 @@ export async function createSingleParentFamily(
   const motherId = personGender === 2 ? personId : null;
 
   // Check if a single-parent family already exists for this person
-  let query = supabase.from('families_visible').select('*');
+  let query = supabase.from('families_visible').select(FAMILY_LIST_COLUMNS);
   if (fatherId) {
     query = query.eq('father_id', fatherId).is('mother_id', null);
   } else {
@@ -492,8 +515,7 @@ export async function createSingleParentFamily(
 // Profiles (Users)
 // ═══════════════════════════════════════════════════════════════════════════
 
-export async function getProfile(_userId?: string): Promise<Profile | null> {
-  void _userId;
+export async function getProfile(): Promise<Profile | null> {
   const { data, error } = await supabase.rpc('get_my_profile');
   if (error) throw error;
   return resolveProfileAvatar((data?.[0] as Profile | undefined) ?? null);
@@ -526,31 +548,18 @@ export async function updateUserRole(userId: string, role: Profile['role']): Pro
   return data;
 }
 
-// FR-507: link a user account to a person in the family tree
-export async function updateLinkedPerson(
+// FR-507/508: update both mapping fields in one server-side mutation. Keeping
+// the pair together is important: two read-then-write calls can race and
+// accidentally clear an editor's boundary while changing the linked person.
+export async function updateUserMapping(
   userId: string,
-  personId: string | null,
+  linkedPersonId: string | null,
+  editRootPersonId: string | null,
 ): Promise<Profile> {
-  const { data: current, error: currentError } = await supabase
-    .from('profiles_visible').select('edit_root_person_id').eq('user_id', userId).single();
-  if (currentError) throw currentError;
   const { data, error } = await supabase.rpc('admin_set_user_mapping', {
-    user_id: userId, linked_person_id: personId, edit_root_id: current.edit_root_person_id ?? null,
-  });
-  if (error) throw error;
-  return data;
-}
-
-// FR-508: set the subtree root that a branch editor can edit (null = global)
-export async function updateEditRootPerson(
-  userId: string,
-  personId: string | null,
-): Promise<Profile> {
-  const { data: current, error: currentError } = await supabase
-    .from('profiles_visible').select('linked_person').eq('user_id', userId).single();
-  if (currentError) throw currentError;
-  const { data, error } = await supabase.rpc('admin_set_user_mapping', {
-    user_id: userId, linked_person_id: current.linked_person ?? null, edit_root_id: personId,
+    user_id: userId,
+    linked_person_id: linkedPersonId,
+    edit_root_id: editRootPersonId,
   });
   if (error) throw error;
   return data;
@@ -688,6 +697,13 @@ export interface FullTreeData {
 const TREE_PERSON_COLUMNS = 'id, display_name, gender, generation, is_living, is_patrilineal, chi, avatar_url, avatar_path, birth_year, death_year';
 const TREE_FAMILY_COLUMNS = 'id, father_id, mother_id, sort_order';
 const SEARCH_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year, avatar_url, is_living';
+const PEOPLE_LIST_COLUMNS = 'id, handle, display_name, first_name, middle_name, surname, pen_name, taboo_name, gender, generation, chi, birth_date, birth_year, birth_place, death_date, death_year, death_place, death_lunar, is_living, is_patrilineal, hometown, occupation, biography, avatar_url, avatar_path, privacy_level, created_at, updated_at';
+const PEOPLE_DIRECTORY_COLUMNS = `${PEOPLE_LIST_COLUMNS}, phone, email, zalo, facebook, address, notes`;
+const FAMILY_LIST_COLUMNS = 'id, handle, father_id, mother_id, marriage_date, marriage_place, divorce_date, sort_order, created_at, updated_at';
+// GEDCOM export needs life-history and name fields, but must not bulk-load
+// contact fields or private notes for every visible person.
+const GEDCOM_PERSON_COLUMNS = 'id, handle, display_name, first_name, middle_name, surname, gender, generation, birth_date, birth_year, birth_place, death_date, death_year, death_place, is_living, is_patrilineal, occupation, biography, privacy_level, created_at, updated_at';
+const GEDCOM_FAMILY_COLUMNS = 'id, handle, father_id, mother_id, marriage_date, marriage_place, divorce_date, sort_order, created_at, updated_at';
 
 export async function getTreeData(): Promise<TreeData> {
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
@@ -709,8 +725,8 @@ export async function getTreeData(): Promise<TreeData> {
 
 export async function getFullTreeData(): Promise<FullTreeData> {
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
-    supabase.from('people_visible').select('*'),
-    supabase.from('families_visible').select('*'),
+    supabase.from('people_visible').select(GEDCOM_PERSON_COLUMNS),
+    supabase.from('families_visible').select(GEDCOM_FAMILY_COLUMNS),
     supabase.from('children_visible').select('family_id, person_id, sort_order'),
   ]);
 
@@ -1030,7 +1046,9 @@ export async function getRecentActivities(limit = 15): Promise<RecentActivity[]>
 
   if (recentContribs) {
     for (const contribution of recentContribs) {
-      const personName = personNames.get(contribution.target_person) ?? 'Không rõ';
+      const personName = contribution.target_person
+        ? personNames.get(contribution.target_person) ?? 'Không rõ'
+        : 'Không rõ';
       const statusLabel = contribution.status === 'approved'
         ? 'đã duyệt'
         : contribution.status === 'rejected'

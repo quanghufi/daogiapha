@@ -8,7 +8,7 @@
 
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getPeople,
   getPerson,
@@ -21,6 +21,8 @@ import {
   getPeopleByGeneration,
   getStats,
   cascadeGenerationUpdate,
+  getPeoplePage,
+  type PeoplePageFilters,
 } from '@/lib/supabase-data';
 import type { CreatePersonInput, UpdatePersonInput } from '@/types';
 import { STORAGE_BUCKET } from '@/lib/constants';
@@ -72,6 +74,20 @@ export function usePeople() {
     queryFn: async () => resolvePersonAvatars(await getPeople()),
     staleTime: SIGNED_URL_STALE_TIME_MS,
     gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
+  });
+}
+
+/** Directory/listing query: database-filtered pages of at most 100 rows. */
+export function usePeoplePage(filters: PeoplePageFilters = {}) {
+  return useInfiniteQuery({
+    queryKey: [...peopleKeys.lists(), 'cursor', filters] as const,
+    queryFn: async ({ pageParam }) => {
+      const page = await getPeoplePage(pageParam, 100, filters);
+      return { ...page, items: await resolvePersonAvatars(page.items) };
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 

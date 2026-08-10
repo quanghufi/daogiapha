@@ -630,36 +630,18 @@ function getNextHost(pool, lastAssignment, eligibleList): Person {
 
 ### 3.3 Row Level Security (RLS)
 
-```sql
--- Enable RLS
-ALTER TABLE people ENABLE ROW LEVEL SECURITY;
-ALTER TABLE families ENABLE ROW LEVEL SECURITY;
-ALTER TABLE children ENABLE ROW LEVEL SECURITY;
-ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+The policy snippets in older design sections are historical examples only.
+The production boundary is the canonical migration chain under
+`frontend/supabase/migrations/`: callers read `people_visible`,
+`profiles_visible`, `families_visible`, and `children_visible`, while genealogy
+writes go through trusted, allowlisted RPCs. The lockdown migration revokes
+direct CRUD on the four base tables from `anon` and `authenticated`; service
+role access is restricted to server-only administrative jobs.
 
--- Policies for people
-CREATE POLICY "Public read for people" ON people
-    FOR SELECT USING (privacy_level = 0);
-
-CREATE POLICY "Members read all" ON people
-    FOR SELECT USING (
-        EXISTS (
-            SELECT 1 FROM profiles 
-            WHERE profiles.user_id = auth.uid()
-        )
-    );
-
-CREATE POLICY "Admin full access" ON people
-    FOR ALL USING (
-        EXISTS (
-            SELECT 1 FROM profiles 
-            WHERE profiles.user_id = auth.uid() 
-            AND profiles.role = 'admin'
-        )
-    );
-
--- Similar policies for other tables...
-```
+Sensitive fields are `phone`, `email`, `zalo`, `facebook`, `address`, and
+`notes`. A viewer can submit a contribution but cannot update a person
+directly, including a linked person. Database capabilities, not a client-side
+role flag, determine whether an edit, suggestion, or delete control is shown.
 
 ---
 
@@ -883,8 +865,8 @@ src/
     └── index.ts                      # All TypeScript interfaces + enums
 ```
 
-> **Note:** Zustand is installed but not actively used. All state management is via
-> React Context (AuthProvider) and React Query cache. Tree UI state (zoom, pan) is
+> **Note:** Zustand is not used. All state management is via React Context
+> (AuthProvider) and React Query cache. Tree UI state (zoom, pan) is
 > managed locally within the family-tree.tsx component.
 
 ### 5.2 Key Components
@@ -1096,12 +1078,19 @@ export interface ChiConfig {
 
 ### 8.2 Role-Based Access
 
-| Role | Read Public | Read Private | Create | Update | Delete | Admin |
-|------|:-----------:|:------------:|:------:|:------:|:------:|:-----:|
-| **Guest** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Viewer** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Editor** | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Admin** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Role | Level 0–1 | Level 2 | Sensitive fields | Direct edit | Suggest |
+|------|-----------|---------|------------------|-------------|----------|
+| Guest | Basic only at level 0 | None | None | No | No |
+| Verified viewer | Full | Basic only | Level 0–1 | No | Yes |
+| Linked viewer | Full | Linked profile only | Linked profile only | No | Yes |
+| Scoped editor | Full in subtree | Full in subtree | In subtree | Subtree | Yes |
+| Global editor | Full | Full | Full | All people | Yes |
+| Admin | Full | Full | Full | All, including delete | Yes |
+| Unverified/suspended | Guest contract | None | None | No | No |
+
+Scoped editors need a valid in-scope parent, spouse, or child anchor when
+creating a person. A missing father or mother is allowed; a root without an
+anchor is reserved for global editors and admins.
 
 ---
 

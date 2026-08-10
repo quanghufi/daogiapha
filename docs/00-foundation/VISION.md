@@ -121,7 +121,7 @@ Họ Đặng làng Kỷ Các — dòng họ đầu tiên sử dụng hệ thốn
 | **Styling** | Tailwind CSS 4 + shadcn/ui | Modern, accessible, responsive |
 | **Database** | Supabase (PostgreSQL) | Free tier, Auth, Storage, RLS |
 | **Deployment** | Vercel | Free, auto-deploy, Edge CDN |
-| **State** | Zustand + React Query | Simple state + server cache |
+| **State** | React Context + React Query | Auth state + server cache |
 
 ---
 

@@ -15,8 +15,6 @@ import type {
   CauDuongAssignment,
   CauDuongEligibleMember,
   CauDuongCeremonyType,
-  CauDuongStatus,
-  CAU_DUONG_CEREMONY_ORDER,
 } from '@/types';
 import type { Person } from '@/types';
 import { STORAGE_BUCKET } from '@/lib/constants';

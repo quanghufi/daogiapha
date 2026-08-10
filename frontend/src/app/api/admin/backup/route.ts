@@ -1,21 +1,28 @@
 import { NextResponse } from 'next/server';
 
-import { adminErrorResponse, assertNoRequestBody, requireActiveAdmin } from '@/lib/admin-auth';
+import {
+  adminErrorResponse,
+  assertNoRequestBody,
+  recordAdminAudit,
+  requireActiveAdmin,
+} from '@/lib/admin-auth';
 import { exportBackupToPrivateBucket } from '@/lib/backup-service';
 
 export async function POST(request: Request) {
+  let context: Awaited<ReturnType<typeof requireActiveAdmin>> | null = null;
   try {
     await assertNoRequestBody(request);
-    const context = await requireActiveAdmin(request);
+    context = await requireActiveAdmin(request);
     const backup = await exportBackupToPrivateBucket(context.serviceClient as never, context.user.id);
-    await context.serviceClient.from('admin_audit_log').insert({
-      actor_user_id: context.user.id,
-      action: 'backup',
-      status: 'succeeded',
-      counts: backup.counts,
-    });
+    await recordAdminAudit(context, 'backup', 'succeeded', backup.counts);
     return NextResponse.json(backup);
   } catch (error) {
+    if (context) {
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'backup_failed';
+      await recordAdminAudit(context, 'backup', 'failed', {}, code).catch(() => undefined);
+    }
     const result = adminErrorResponse(error);
     return NextResponse.json({ error: result.error, code: result.code }, { status: result.status });
   }

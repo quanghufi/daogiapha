@@ -23,7 +23,9 @@ export async function POST(request: Request) {
     }
     await reauthenticateAdmin(context, password);
     await recordAdminAudit(context, 'reset', 'started');
-    const result = await resetAllData(context.serviceClient as never);
+    // Keep the actor-bound session for the SECURITY DEFINER RPC; a service-role
+    // JWT has no end-user auth.uid() and would fail the admin check.
+    const result = await resetAllData(context.sessionClient as never);
     return NextResponse.json({ reset: result, media_preserved: true });
   } catch (error) {
     if (context) {

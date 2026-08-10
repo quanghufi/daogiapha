@@ -23,7 +23,10 @@ export async function POST(request: Request) {
     }
     await reauthenticateAdmin(context, password);
     await recordAdminAudit(context, 'restore', 'started');
-    const result = await restoreBackupObject(context.serviceClient as never, {
+    // The RPC must run on the cookie-bound client so auth.uid() identifies the
+    // re-authenticated admin. The service-role client is intentionally limited
+    // to server-side export/audit work and would make auth.uid() NULL.
+    const result = await restoreBackupObject(context.sessionClient as never, {
       adminId: context.user.id,
       objectPath: body.objectPath,
     });

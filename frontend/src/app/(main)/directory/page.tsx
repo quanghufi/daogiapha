@@ -10,7 +10,7 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { usePeople } from '@/hooks/use-people';
+import { usePeoplePage } from '@/hooks/use-people';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Input } from '@/components/ui/input';
 import {
@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   BookUser,
@@ -47,14 +48,23 @@ type FilterGender = 'all' | '1' | '2';
 type FilterStatus = 'all' | 'living' | 'deceased';
 
 export default function DirectoryPage() {
-  const { data: people, isLoading } = usePeople();
-  const { user } = useAuth();
-  const isAuthenticated = !!user;
-
   const [search, setSearch] = useState('');
   const [generationFilter, setGenerationFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<FilterGender>('all');
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
+  const directoryQuery = usePeoplePage({
+    search: search.trim() || undefined,
+    generation: generationFilter === 'all' ? undefined : Number(generationFilter),
+    gender: genderFilter === 'all' ? undefined : Number(genderFilter) as 1 | 2,
+    isLiving: statusFilter === 'all' ? undefined : statusFilter === 'living',
+  });
+  const people = useMemo(
+    () => directoryQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [directoryQuery.data],
+  );
+  const isLoading = directoryQuery.isLoading;
+  const { user } = useAuth();
+  const isAuthenticated = !!user;
 
   // Get unique generations for filter
   const generations = useMemo(() => {
@@ -63,34 +73,7 @@ export default function DirectoryPage() {
     return gens;
   }, [people]);
 
-  // Filter and search
-  const filteredPeople = useMemo(() => {
-    if (!people) return [];
-
-    return people.filter(p => {
-      // Only show living people in directory (they have contact info)
-      if (statusFilter === 'living' && !p.is_living) return false;
-      if (statusFilter === 'deceased' && p.is_living) return false;
-
-      // Search
-      if (search) {
-        const q = search.toLowerCase();
-        const matchName = p.display_name.toLowerCase().includes(q);
-        const matchPhone = p.phone?.toLowerCase().includes(q);
-        const matchEmail = p.email?.toLowerCase().includes(q);
-        const matchAddress = p.address?.toLowerCase().includes(q);
-        if (!matchName && !matchPhone && !matchEmail && !matchAddress) return false;
-      }
-
-      // Generation
-      if (generationFilter !== 'all' && p.generation !== Number(generationFilter)) return false;
-
-      // Gender
-      if (genderFilter !== 'all' && p.gender !== Number(genderFilter)) return false;
-
-      return true;
-    });
-  }, [people, search, generationFilter, genderFilter, statusFilter]);
+  const filteredPeople = people;
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -166,7 +149,7 @@ export default function DirectoryPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardDescription>
-              {isLoading ? 'Đang tải...' : `${filteredPeople.length} thành viên`}
+              {isLoading ? 'Đang tải...' : `${filteredPeople.length} thành viên đã tải`}
             </CardDescription>
             {!isAuthenticated && (
               <Badge variant="outline" className="gap-1">
@@ -308,6 +291,17 @@ export default function DirectoryPage() {
                   })}
                 </TableBody>
               </Table>
+              {directoryQuery.hasNextPage && (
+                <div className="flex justify-center p-4">
+                  <Button
+                    variant="outline"
+                    onClick={() => directoryQuery.fetchNextPage()}
+                    disabled={directoryQuery.isFetchingNextPage}
+                  >
+                    {directoryQuery.isFetchingNextPage ? 'Đang tải...' : 'Tải thêm'}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

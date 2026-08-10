@@ -508,7 +508,7 @@ Milestones:
 | Framer Motion | 12.34.3 | S3 | |
 | Lucide React | 0.575.0 | S1 | Icons |
 
-> **Note:** Zustand 5.0.11 is installed but not actively used. State management is handled via React Context (AuthProvider) + React Query cache.
+> **Note:** Zustand is not part of the production dependency graph. State management is handled via React Context (AuthProvider) + React Query cache.
 
 ---
 

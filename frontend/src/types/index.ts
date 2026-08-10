@@ -177,7 +177,7 @@ export type ChangeType = 'create' | 'update' | 'delete';
 export interface Contribution {
   id: string;
   author_id: string;
-  target_person: string;
+  target_person: string | null;
   change_type: ChangeType;
   changes: Record<string, unknown>;
   reason?: string;

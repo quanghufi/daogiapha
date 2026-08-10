@@ -119,8 +119,25 @@ BEGIN
   END IF;
   IF 'media' = ANY(replace_tables) THEN
     v_rows := COALESCE(backup->'tables'->'media', '[]'::jsonb);
-    INSERT INTO public.media SELECT * FROM jsonb_populate_recordset(NULL::public.media, v_rows)
-      ON CONFLICT (id) DO NOTHING;
+    -- Preserve Storage objects, but restore the metadata and person link for
+    -- rows that already exist.  DO NOTHING would leave every detached media
+    -- row orphaned after a people+media restore.
+    INSERT INTO public.media (
+      id, person_id, type, url, storage_path, caption, is_primary, sort_order, created_at
+    )
+    SELECT restored.id, restored.person_id, restored.type, restored.url,
+      restored.storage_path, restored.caption, restored.is_primary,
+      restored.sort_order, restored.created_at
+    FROM jsonb_populate_recordset(NULL::public.media, v_rows) AS restored
+    ON CONFLICT (id) DO UPDATE SET
+      person_id = EXCLUDED.person_id,
+      type = EXCLUDED.type,
+      url = EXCLUDED.url,
+      storage_path = EXCLUDED.storage_path,
+      caption = EXCLUDED.caption,
+      is_primary = EXCLUDED.is_primary,
+      sort_order = EXCLUDED.sort_order,
+      created_at = EXCLUDED.created_at;
     v_counts := jsonb_set(v_counts, '{media}', to_jsonb(jsonb_array_length(v_rows)), true);
   END IF;
   IF 'achievements' = ANY(replace_tables) THEN

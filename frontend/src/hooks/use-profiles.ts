@@ -14,8 +14,7 @@ import {
   getProfile,
   updateOwnProfile,
   updateUserRole,
-  updateLinkedPerson,
-  updateEditRootPerson,
+  updateUserMapping,
   verifyUser,
   suspendUser,
   unsuspendUser,
@@ -45,22 +44,20 @@ export function useProfiles() {
 export function useProfile(userId: string | undefined) {
   return useQuery({
     queryKey: profileKeys.detail(userId!),
-    queryFn: () => getProfile(userId!),
+    queryFn: getProfile,
     enabled: !!userId,
   });
 }
 
 // ─── Mutations ────────────────────────────────────────────────────────────────
 
-export function useUpdateProfile() {
+export function useUpdateOwnProfile() {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: ({ input }: { userId?: string; input: UpdateOwnProfileInput }) =>
-      updateOwnProfile(input),
-    onSuccess: (_, { userId }) => {
+    mutationFn: (input: UpdateOwnProfileInput) => updateOwnProfile(input),
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: profileKeys.all });
-      if (userId) queryClient.invalidateQueries({ queryKey: profileKeys.detail(userId) });
     },
   });
 }
@@ -77,26 +74,16 @@ export function useUpdateUserRole() {
   });
 }
 
-// FR-507: link a user to a person in the family tree
-export function useUpdateLinkedPerson() {
+// FR-507/508: update the complete mapping atomically in one RPC call.
+export function useUpdateUserMapping() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ userId, personId }: { userId: string; personId: string | null }) =>
-      updateLinkedPerson(userId, personId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: profileKeys.all });
-    },
-  });
-}
-
-// FR-508: set the subtree edit boundary for a branch editor
-export function useUpdateEditRootPerson() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ userId, personId }: { userId: string; personId: string | null }) =>
-      updateEditRootPerson(userId, personId),
+    mutationFn: ({ userId, linkedPersonId, editRootPersonId }: {
+      userId: string;
+      linkedPersonId: string | null;
+      editRootPersonId: string | null;
+    }) => updateUserMapping(userId, linkedPersonId, editRootPersonId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: profileKeys.all });
     },

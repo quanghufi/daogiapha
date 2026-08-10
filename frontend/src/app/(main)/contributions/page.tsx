@@ -388,7 +388,7 @@ export default function ContributionsPage({ searchParams }: ContributionsPagePro
                         <span className="font-medium">
                           {CHANGE_TYPE_LABELS[c.change_type]}
                         </span>
-                        {person && (
+                        {person && c.target_person && (
                           <Link href={`/people/${c.target_person}`} className="text-sm hover:underline text-muted-foreground">
                             {person}
                           </Link>

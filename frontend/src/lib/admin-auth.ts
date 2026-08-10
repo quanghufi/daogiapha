@@ -2,11 +2,15 @@ import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { z } from 'zod';
 
 import { createServerSessionClient } from '@/lib/supabase/server-session';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const adminPasswordPayloadSchema = z.object({
+  password: z.string().min(1).max(1024),
+}).passthrough();
 
 export class AdminAuthError extends Error {
   readonly status: number;
@@ -65,14 +69,15 @@ export function parseAdminPassword(payload: unknown): string {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new AdminAuthError('Request body must be an object', 400, 'invalid_body');
   }
-  const body = payload as Record<string, unknown>;
+  const parsed = adminPasswordPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new AdminAuthError('Admin password is required', 400, 'password_required');
+  }
+  const body = parsed.data as Record<string, unknown>;
   if ('email' in body) {
     throw new AdminAuthError('Email must come from the authenticated session', 400, 'email_not_allowed');
   }
-  if (typeof body.password !== 'string' || body.password.length === 0) {
-    throw new AdminAuthError('Admin password is required', 400, 'password_required');
-  }
-  return body.password;
+  return parsed.data.password;
 }
 
 export async function requireActiveAdmin(request: Request): Promise<AdminContext> {
@@ -134,7 +139,7 @@ export function adminErrorResponse(error: unknown): { error: string; code: strin
 
 export async function recordAdminAudit(
   context: AdminContext,
-  action: 'backup' | 'restore' | 'reset',
+  action: 'backup' | 'restore' | 'reset' | 'media_orphans',
   status: 'started' | 'succeeded' | 'failed',
   counts: Record<string, number> = {},
   errorCode?: string,

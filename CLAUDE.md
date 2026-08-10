@@ -57,7 +57,8 @@ pnpm build            # Production build (use to verify changes)
 pnpm lint             # ESLint
 ```
 
-Environment variables (no .env.local.example exists — create manually):
+Environment variables (copy `frontend/.env.local.example` and replace only
+local/project placeholders):
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
@@ -115,13 +116,16 @@ frontend/src/
 │   ├── use-person-capabilities.ts  # Database-backed person capabilities
 │   └── use-mobile.ts               # Mobile viewport detection
 ├── lib/
-│   ├── supabase.ts                 # Supabase client (browser + server)
+│   ├── supabase.ts                 # Compatibility re-export of browser client
+│   ├── supabase/browser.ts         # Browser client
+│   ├── supabase/server-session.ts  # Cookie-bound server session client
+│   ├── supabase/service-role.ts    # Server-only service-role client
 │   ├── supabase-data.ts            # Core data: people, families, children, profiles, events, contributions, media
 │   ├── supabase-data-achievements.ts
 │   ├── supabase-data-cau-duong.ts  # Includes DFS algorithm for rotation order
 │   ├── supabase-data-charter.ts    # clan_articles CRUD
 │   ├── supabase-data-fund.ts       # fund_transactions + scholarships
-│   ├── supabase-storage.ts         # Storage upload/delete (bucket: 'media', 5MB limit)
+│   ├── supabase-storage.ts         # Object-path upload + signed URL resolution
 │   ├── book-generator.ts           # Printable book data (used directly, no hook)
 │   ├── gedcom-export.ts            # GEDCOM 5.5.1 export (used directly, no hook)
 │   ├── lunar-calendar.ts           # Lunar-solar date conversion

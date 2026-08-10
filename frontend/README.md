@@ -1,13 +1,11 @@
-# 🌳 Gia Phả Điện Tử - Frontend
-
-**Họ Đặng làng Kỷ Các**
+# 🌳 AncestorTree – Đào tộc Ninh thôn
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
 - Node.js 22+
-- pnpm
+- pnpm 10.30.3
 - Docker Desktop (for the local Supabase stack)
 - A Supabase project for hosted deployments
 
@@ -29,7 +27,7 @@ cp .env.local.example .env.local
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Open [http://localhost:4000](http://localhost:4000)
 
 ### Build
 
@@ -46,7 +44,10 @@ pnpm db:start
 pnpm db:reset
 ```
 
-`pnpm db:reset` applies the ordered files in `frontend/supabase/migrations/`, then loads the deterministic local fixtures from `frontend/supabase/seed.sql`.
+`pnpm db:reset` applies the ordered files in `supabase/migrations/`, then loads
+the deterministic local fixtures from `supabase/seed.sql`. The chain uses the
+expand → deploy application → table lockdown → storage lockdown flow; the
+admin safety migration is applied after the application is ready.
 
 `frontend/supabase/legacy/` is a historical archive, not a migration source. Never run those files, and never run `pnpm db:reset` against production. Production changes must use a reviewed, forward-only migration deployment.
 
@@ -73,8 +74,7 @@ src/
 │   ├── supabase-data.ts # Data operations
 │   └── utils.ts         # Utilities
 ├── hooks/               # React hooks
-├── stores/              # Zustand stores
-└── types/               # TypeScript types
+└── types/               # Shared domain and capability types
 ```
 
 ## 🛠️ Tech Stack
@@ -83,7 +83,7 @@ src/
 - **Language:** TypeScript
 - **Styling:** Tailwind CSS 4
 - **UI Components:** shadcn/ui
-- **State:** Zustand + React Query
+- **State:** TanStack React Query (no Zustand)
 - **Database:** Supabase (PostgreSQL)
 - **Auth:** Supabase Auth
 

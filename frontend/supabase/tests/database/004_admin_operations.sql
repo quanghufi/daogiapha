@@ -28,7 +28,7 @@ EXCEPTION
 END;
 $$;
 
-SELECT plan(13);
+SELECT plan(24);
 
 SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
 SET LOCAL request.jwt.claim.role = 'authenticated';
@@ -198,6 +198,110 @@ SELECT ok(
     )
   $sql$),
   'global editor cannot perform admin-only user operations'
+);
+
+-- Contribution review executes create/update/delete and changes status only
+-- after the trusted mutation succeeds. These rows are inserted as the test
+-- owner so the contract exercises the reviewer RPC, not a direct client write
+-- path (which is revoked in security_lockdown).
+RESET ROLE;
+INSERT INTO public.contributions (
+  id, author_id, target_person, change_type, changes, reason, status
+) VALUES (
+  '60000000-0000-0000-0000-000000000001',
+  '30000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  'create',
+  '{"handle":"review-created-root","display_name":"Review Created Root","gender":1,"generation":1}'::jsonb,
+  'pgTAP create approval',
+  'pending'
+), (
+  '60000000-0000-0000-0000-000000000002',
+  '30000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000005',
+  'delete',
+  '{}'::jsonb,
+  'pgTAP delete approval',
+  'pending'
+), (
+  '60000000-0000-0000-0000-000000000003',
+  '30000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000001',
+  'update',
+  '{"privacy_level":99,"occupation":"must rollback"}'::jsonb,
+  'pgTAP fault injection',
+  'pending'
+);
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+SET LOCAL ROLE authenticated;
+
+SELECT lives_ok(
+  $sql$ SELECT public.admin_review_contribution(
+    '60000000-0000-0000-0000-000000000001', 'approved', 'create applied'
+  ) $sql$,
+  'admin approval applies a create contribution atomically'
+);
+RESET ROLE;
+SELECT is(
+  (SELECT status FROM public.contributions WHERE id = '60000000-0000-0000-0000-000000000001'),
+  'approved',
+  'create contribution status is persisted after its mutation'
+);
+SELECT ok(
+  EXISTS (SELECT 1 FROM public.people WHERE handle = 'review-created-root'),
+  'approved create contribution inserts the requested root person'
+);
+SET LOCAL ROLE authenticated;
+
+SELECT lives_ok(
+  $sql$ SELECT public.admin_review_contribution(
+    '60000000-0000-0000-0000-000000000002', 'approved', 'delete applied'
+  ) $sql$,
+  'admin approval applies a delete contribution atomically'
+);
+RESET ROLE;
+SELECT is(
+  (SELECT status FROM public.contributions WHERE id = '60000000-0000-0000-0000-000000000002'),
+  'approved',
+  'delete contribution status survives target deletion'
+);
+SELECT ok(
+  NOT EXISTS (SELECT 1 FROM public.people WHERE id = '10000000-0000-0000-0000-000000000005'),
+  'approved delete contribution removes the requested person'
+);
+SELECT ok(
+  (SELECT target_person IS NULL FROM public.contributions WHERE id = '60000000-0000-0000-0000-000000000002'),
+  'delete contribution keeps history with a null target after cascade prevention'
+);
+SET LOCAL request.jwt.claim.sub = '20000000-0000-0000-0000-000000000005';
+SET LOCAL ROLE authenticated;
+SELECT ok(
+  pg_temp.security_rejected($sql$
+    SELECT public.admin_review_contribution(
+      '60000000-0000-0000-0000-000000000001', 'approved', 'duplicate review'
+    )
+  $sql$),
+  'a reviewed contribution cannot be approved twice'
+);
+
+SELECT throws_ok(
+  $sql$ SELECT public.admin_review_contribution(
+    '60000000-0000-0000-0000-000000000003', 'approved', 'fault injection'
+  ) $sql$,
+  'P0001',
+  'privacy_level must be an integer from 0 through 2',
+  'failed contribution mutation raises and rolls back the review'
+);
+RESET ROLE;
+SELECT is(
+  (SELECT status FROM public.contributions WHERE id = '60000000-0000-0000-0000-000000000003'),
+  'pending',
+  'failed contribution review leaves status pending'
+);
+SELECT isnt(
+  (SELECT occupation FROM public.people WHERE id = '10000000-0000-0000-0000-000000000001'),
+  'must rollback',
+  'failed contribution review leaves the person unchanged'
 );
 
 SELECT * FROM finish();

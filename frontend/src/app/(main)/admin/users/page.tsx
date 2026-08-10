@@ -12,8 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   useProfiles,
   useUpdateUserRole,
-  useUpdateLinkedPerson,
-  useUpdateEditRootPerson,
+  useUpdateUserMapping,
   useVerifyUser,
   useSuspendUser,
   useUnsuspendUser,
@@ -145,15 +144,15 @@ function TreeMappingDialogForm({
   const [editRootPerson, setEditRootPerson] = useState<SearchPerson | null>(initialEditRoot);
 
   const handleClose = () => onOpenChange(false);
-  const updateLinked = useUpdateLinkedPerson();
-  const updateEditRoot = useUpdateEditRootPerson();
+  const updateMapping = useUpdateUserMapping();
 
   const handleSave = async () => {
     try {
-      await Promise.all([
-        updateLinked.mutateAsync({ userId: user.user_id, personId: linkedPerson?.id ?? null }),
-        updateEditRoot.mutateAsync({ userId: user.user_id, personId: editRootPerson?.id ?? null }),
-      ]);
+      await updateMapping.mutateAsync({
+        userId: user.user_id,
+        linkedPersonId: linkedPerson?.id ?? null,
+        editRootPersonId: user.role === 'editor' ? editRootPerson?.id ?? null : null,
+      });
       toast.success(`Đã lưu cài đặt cây cho ${user.full_name || user.email}`);
       handleClose();
     } catch (err) {
@@ -162,7 +161,7 @@ function TreeMappingDialogForm({
     }
   };
 
-  const isSaving = updateLinked.isPending || updateEditRoot.isPending;
+  const isSaving = updateMapping.isPending;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>

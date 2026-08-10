@@ -31,9 +31,21 @@ export async function proxy(request: NextRequest) {
     request: { headers: request.headers },
   });
 
+  const requiresAuth = isProtectedPath(pathname);
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  // Missing configuration must never turn into an accidental allow. Public
+  // pages can still render a useful setup/login screen, while protected paths
+  // fail closed before a Supabase client is constructed.
+  if (!supabaseUrl || !supabaseAnonKey) {
+    if (requiresAuth) return NextResponse.redirect(new URL('/login', request.url));
+    return response;
+  }
+
   const supabase = createSSRClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
       cookies: {
         getAll() {
@@ -76,8 +88,6 @@ export async function proxy(request: NextRequest) {
     }
     return response;
   }
-
-  const requiresAuth = isProtectedPath(pathname);
 
   // Unauthenticated redirect
   if (!user && requiresAuth) {

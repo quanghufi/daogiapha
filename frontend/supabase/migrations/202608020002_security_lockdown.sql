@@ -114,6 +114,12 @@ CREATE POLICY "Hardening contributions update" ON public.contributions
   FOR UPDATE TO authenticated USING (public.is_current_user_admin())
   WITH CHECK (public.is_current_user_admin());
 
+-- Contributions are an RPC-only write surface.  Leaving the historical
+-- INSERT policy/grant in place would let REST clients forge change JSON,
+-- hidden targets, or author identities without create_contribution's checks.
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.contributions FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.contributions FROM PUBLIC;
+
 -- The media bucket remains on its legacy public policy in this migration.
 -- Gate 2B will switch it to private only when path-aware uploads and signed-URL
 -- reads are deployed atomically, so lockdown does not break current avatars or

@@ -1,6 +1,6 @@
 -- Deterministic local-only fixtures for pgTAP and browser tests.
--- These example.test users are placeholders without passwords and cannot sign in.
--- Never replace them with production identities or credentials.
+-- Never replace these example.test identities or their local-only password
+-- with production credentials.
 
 BEGIN;
 
@@ -286,19 +286,22 @@ ON CONFLICT (id) DO UPDATE SET
   created_at = EXCLUDED.created_at;
 
 -- Anonymous access is represented by the database `anon` role and has no auth row.
--- The remaining fixtures are placeholder Auth users without passwords, following the
--- Supabase local seeding pattern for user_id-backed application data.
-INSERT INTO auth.users (id, email, raw_user_meta_data)
+-- These local-only accounts share a deterministic password so Playwright can
+-- exercise the viewer/editor/admin routes after `pnpm db:reset`. Never reuse
+-- this password outside the local Supabase stack.
+INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_user_meta_data)
 VALUES
-  ('20000000-0000-0000-0000-000000000001', 'viewer@example.test', '{"full_name":"Viewer Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000002', 'linked-viewer@example.test', '{"full_name":"Linked Viewer Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000003', 'scoped-editor@example.test', '{"full_name":"Scoped Editor Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000004', 'global-editor@example.test', '{"full_name":"Global Editor Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000005', 'admin@example.test', '{"full_name":"Admin Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000006', 'unverified@example.test', '{"full_name":"Unverified Test"}'::jsonb),
-  ('20000000-0000-0000-0000-000000000007', 'suspended@example.test', '{"full_name":"Suspended Test"}'::jsonb)
+  ('20000000-0000-0000-0000-000000000001', 'viewer@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Viewer Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000002', 'linked-viewer@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Linked Viewer Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000003', 'scoped-editor@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Scoped Editor Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000004', 'global-editor@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Global Editor Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000005', 'admin@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Admin Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000006', 'unverified@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Unverified Test"}'::jsonb),
+  ('20000000-0000-0000-0000-000000000007', 'suspended@example.test', '$2b$10$7x7bxxpO2YnPy2CfujFMFeLQuwO.R4SJg/6gI4w5f7.Ifnr8w4qrK', '2026-01-01 00:00:00+00', '{"full_name":"Suspended Test"}'::jsonb)
 ON CONFLICT (id) DO UPDATE SET
   email = EXCLUDED.email,
+  encrypted_password = EXCLUDED.encrypted_password,
+  email_confirmed_at = EXCLUDED.email_confirmed_at,
   raw_user_meta_data = EXCLUDED.raw_user_meta_data;
 
 UPDATE public.profiles AS profile

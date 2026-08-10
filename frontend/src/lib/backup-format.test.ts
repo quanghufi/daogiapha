@@ -58,4 +58,19 @@ describe('backup format v2', () => {
 
     expect(() => validateBackupFileV2(tampered)).toThrow(/checksum/i);
   });
+
+  it('warns when protected profiles are present but intentionally not restored', async () => {
+    const backup = await buildBackupFileV2({
+      tables: {
+        profiles: [{ id: 'profile-1', role: 'admin' }],
+        people: [],
+      },
+    });
+    const normalized = await normalizeBackup(backup);
+
+    expect(normalized.partial).toBe(true);
+    expect(normalized.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining('profiles')]),
+    );
+  });
 });

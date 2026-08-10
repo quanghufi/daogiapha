@@ -35,6 +35,9 @@ Canonical migrations nằm tại `frontend/supabase/migrations/`:
 - `202608020001_security_expand.sql`: views, helpers, RPC, storage paths, audit, backup bucket.
 - `202608020002_security_lockdown.sql`: revoke table grants and drop policy rộng; keeps the temporary media compatibility policy.
 - `202608020003_storage_lockdown.sql`: private media/documents buckets, signed-URL capability policies, and legacy document-path compatibility.
+- `202608020004_admin_safety.sql`: transactional backup restore/reset RPCs and
+  session-bound admin data safety. It preserves media objects and deletes
+  non-admin Auth users only inside the reset transaction.
 
 SQL cũ giữ trong `frontend/supabase/legacy/` và ghi rõ không còn là nguồn migration chính.
 
@@ -99,7 +102,7 @@ Routes kiểm tra same-origin, cookie session, admin active và re-auth đúng e
 - Cài Vitest, RTL, jest-dom, user-event, jsdom, Playwright và Supabase CLI; commit lockfile.
 - Tạo `vitest.config.ts`, `src/test/setup.ts`, `playwright.config.ts`, `supabase/config.toml`.
 - Dựng canonical migration chain và seed deterministic cho anon/viewer/editor/admin.
-- Viết năm pgTAP contract suites trước hardening, tổng 268 TAP assertions: `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (28), `004_admin_operations.sql` (13), và `005_table_lockdown.sql` (72) để khóa ma trận direct CRUD trên các base table.
+- Viết năm pgTAP contract suites trước hardening, tổng 279 TAP assertions: `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (28), `004_admin_operations.sql` (24), và `005_table_lockdown.sql` (72) để khóa ma trận direct CRUD trên các base table.
 - Chứng minh test privilege escalation, level-2 masking và scoped editor fail trước patch.
 - Chạy `pnpm db:start`, `pnpm db:reset`, `pnpm test:db`; reset sạch không migration error.
 
@@ -214,13 +217,14 @@ Bắt buộc: ESLint 0 error/0 warning; TypeScript exit 0; unit, pgTAP, Playwrig
 2. Dump schema/data hoặc backup hiện tại ngoài Supabase.
 3. Chạy preflight SQL; dừng nếu schema production khác dự kiến.
 4. Áp dụng `security_expand.sql`, chưa revoke policy cũ.
-5. Deploy app và smoke admin/viewer/scoped editor.
+5. Deploy app và smoke admin/viewer/scoped editor trong khi compatibility policies còn hiệu lực.
 6. Áp dụng `security_lockdown.sql` (revoke table grants; media còn compatibility policy).
 7. Áp dụng `202608020003_storage_lockdown.sql` để private media/documents và buộc signed URL.
-8. Smoke role matrix lần hai và kiểm tra audit log.
-9. Theo dõi API/Auth/Storage ít nhất một chu kỳ sử dụng.
-10. Chỉ rollback lockdown khi smoke thất bại; hiểu rằng rollback mở lại rủi ro.
-11. Không chạy `full-migration.sql` hoặc reset database trên production.
+8. Áp dụng `202608020004_admin_safety.sql` để admin routes có RPC giao dịch.
+9. Smoke role matrix lần hai và kiểm tra audit log.
+10. Theo dõi API/Auth/Storage ít nhất một chu kỳ sử dụng.
+11. Chỉ rollback lockdown khi smoke thất bại; hiểu rằng rollback mở lại rủi ro.
+12. Không chạy `full-migration.sql` hoặc reset database trên production.
 
 ## Điều kiện dừng
 

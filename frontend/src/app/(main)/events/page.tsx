@@ -127,7 +127,7 @@ export default function EventsPage() {
     }
 
     return results.sort((a, b) => a.daysUntil - b.daysUntil);
-  }, [events, peopleMap]);
+  }, [events, people, peopleMap]);
 
   // Auto-generate giỗ events from deceased people with death_lunar (fix m2: mark as isAuto)
   const autoGioEvents = useMemo<UpcomingEvent[]>(() => {

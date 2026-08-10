@@ -9,7 +9,7 @@
 
 import { useState, useRef } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
-import { useUpdateProfile } from '@/hooks/use-profiles';
+import { useUpdateOwnProfile } from '@/hooks/use-profiles';
 import { supabase } from '@/lib/supabase';
 import { uploadFile } from '@/lib/supabase-storage';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -34,7 +34,7 @@ const roleLabels: Record<string, { label: string; color: string }> = {
 
 export default function SettingsPage() {
   const { user, profile, refreshProfile } = useAuth();
-  const updateProfile = useUpdateProfile();
+  const updateProfile = useUpdateOwnProfile();
 
   // Profile form
   const [fullName, setFullName] = useState(profile?.full_name || '');
@@ -64,10 +64,7 @@ export default function SettingsPage() {
     if (!fullName.trim() || fullName === profile.full_name) return;
     setIsSavingName(true);
     try {
-      await updateProfile.mutateAsync({
-        userId: user.id,
-        input: { full_name: fullName.trim() },
-      });
+      await updateProfile.mutateAsync({ full_name: fullName.trim() });
       await refreshProfile();
       toast.success('Đã cập nhật tên thành công');
     } catch {
@@ -85,10 +82,7 @@ export default function SettingsPage() {
     try {
       // Upload to storage using profile user_id as folder
       const path = await uploadFile(file, `profile-${user.id}`);
-      await updateProfile.mutateAsync({
-        userId: user.id,
-        input: { avatar_url: null, avatar_path: path },
-      });
+      await updateProfile.mutateAsync({ avatar_url: null, avatar_path: path });
       await refreshProfile();
       toast.success('Đã cập nhật ảnh đại diện');
     } catch (err) {

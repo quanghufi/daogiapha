@@ -124,12 +124,10 @@ export async function restoreBackupObject(
   }
 
   const bucket = client.storage.from(BACKUPS_BUCKET);
-  let downloaded = false;
   try {
     const { data, error } = await bucket.download(input.objectPath);
     storageError(error, 'Backup download failed');
     if (!data) throw new Error('Backup download returned no file');
-    downloaded = true;
     const normalized: NormalizedBackup = await normalizeBackup(JSON.parse(await blobText(data)));
     const replaceTables = normalized.backup.included_tables.filter(table => table !== 'profiles');
     const { data: result, error: restoreError } = await client.rpc('admin_restore_backup', {
@@ -141,9 +139,17 @@ export async function restoreBackupObject(
       failure.code = restoreError.code;
       throw failure;
     }
-    return { result, partial: normalized.partial, warnings: normalized.warnings, backup: normalized.backup };
+    return {
+      result,
+      partial: normalized.partial,
+      warnings: normalized.warnings,
+      backup: normalized.backup,
+    };
   } finally {
-    if (downloaded) await bucket.remove([input.objectPath]);
+    // The object is a one-shot upload. Best-effort removal also covers parse,
+    // checksum, and download failures so temporary backup files do not become
+    // an unbounded private archive.
+    await bucket.remove([input.objectPath]).catch(() => undefined);
   }
 }
 

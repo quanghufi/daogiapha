@@ -10,10 +10,12 @@ and trusted RPC boundary; deploy the path-aware application; then
 `202608020002_security_lockdown.sql` revokes direct table access and keeps a
 temporary media compatibility policy; finally
 `202608020003_storage_lockdown.sql` makes `media` and `documents` private and
-enforces signed-URL capability policies. Never run these files against
+enforces signed-URL capability policies; `202608020004_admin_safety.sql` is
+applied last in the staged rollout and installs the transactional
+backup/restore/reset RPCs. Never run these files against
 production without the preflight and rollback procedure in `docs/runbooks/`.
 
-Gate 1 database coverage lives in `tests/database/`: five pgTAP contract suites with 268 TAP assertions total — `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (28), `004_admin_operations.sql` (13), and `005_table_lockdown.sql` (72). `pnpm test:db` runs the Supabase CLI's database-test discovery for this directory.
+Gate 1 database coverage lives in `tests/database/`: five pgTAP contract suites with 279 TAP assertions total — `001_profile_authorization.sql` (6), `002_people_visibility.sql` (149), `003_scoped_editor.sql` (28), `004_admin_operations.sql` (24), and `005_table_lockdown.sql` (72). `pnpm test:db` runs the Supabase CLI's database-test discovery for this directory.
 
 Files in `legacy/` are immutable historical inputs retained for traceability. They are not canonical migrations and must not be applied in addition to `migrations/`.
 
