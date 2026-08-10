@@ -72,8 +72,13 @@ BEGIN
         'hardening_' || table_name || '_insert', table_name);
       EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (public.is_current_user_editor()) WITH CHECK (public.is_current_user_editor())',
         'hardening_' || table_name || '_update', table_name);
-      EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_current_user_admin())',
-        'hardening_' || table_name || '_delete', table_name);
+      IF table_name = 'events' THEN
+        EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_current_user_editor())',
+          'hardening_' || table_name || '_delete', table_name);
+      ELSE
+        EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_current_user_admin())',
+          'hardening_' || table_name || '_delete', table_name);
+      END IF;
     END IF;
   END LOOP;
 END;
@@ -191,7 +196,10 @@ CREATE POLICY "Editors and admins can update media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      OR (
+        name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/'
+        AND public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      )
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   )
@@ -199,7 +207,10 @@ CREATE POLICY "Editors and admins can update media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      OR (
+        name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/'
+        AND public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      )
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   );
@@ -210,7 +221,10 @@ CREATE POLICY "Editors and admins can delete media" ON storage.objects
     bucket_id = 'media' AND public.is_active_member()
     AND (
       public.is_current_user_admin()
-      OR public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      OR (
+        name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/'
+        AND public.can_edit_person(CASE WHEN name ~ '^people/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/' THEN substring(name from '^people/([^/]+)/')::uuid ELSE NULL END)
+      )
       OR name LIKE 'people/profile-' || auth.uid()::text || '/%'
     )
   );
