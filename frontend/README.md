@@ -9,6 +9,12 @@
 - Docker Desktop (for the local Supabase stack)
 - A Supabase project for hosted deployments
 
+### Production topology
+
+Vercel runs the Next.js application and Supabase Cloud provides Auth,
+PostgreSQL, and Storage. No production virtual machine is required. Docker or
+Podman is only used by local/CI database reset and pgTAP tests.
+
 ### Installation
 
 ```bash

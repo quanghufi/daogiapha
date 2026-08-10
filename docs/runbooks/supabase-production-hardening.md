@@ -5,6 +5,15 @@ production migration from the application and it does not contain credentials.
 Use a maintenance window, keep an out-of-band schema/data dump, and record the
 operator and commit SHA in the change ticket.
 
+## Hosting topology
+
+Production is hosted by Vercel and Supabase Cloud: Vercel serves the Next.js
+application, while Supabase Cloud provides Auth, PostgreSQL, and Storage. No
+production virtual machine is part of this architecture. Docker/Podman in the
+local verification instructions is only a local/CI Supabase test harness; the
+production steps below are applied to the hosted Supabase project by an
+authorized operator.
+
 ## 1. Preflight and stop conditions
 
 1. Confirm the application commit, migration files, and CI run are identified.

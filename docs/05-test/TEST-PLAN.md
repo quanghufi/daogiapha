@@ -16,6 +16,10 @@ This document is the active verification contract for AncestorTree production
 hardening. It intentionally lists only scripts that exist in
 `frontend/package.json`.
 
+Production topology is Vercel plus Supabase Cloud (Auth, PostgreSQL, and
+Storage). Docker/Podman referenced by the database commands below is only the
+local/CI Supabase test harness and is not a production hosting requirement.
+
 ## Test Categories
 
 ### 1. Unit Tests

@@ -7,6 +7,10 @@
 - **Tech Stack:** Next.js 16, React 19, TypeScript 5, Tailwind CSS 4, Supabase, TanStack Query v5
 - **Package Manager:** pnpm (do NOT use npm or yarn)
 - **Dev Port:** localhost:4000
+- **Production topology:** Vercel hosts Next.js; Supabase Cloud hosts Auth,
+  PostgreSQL, and Storage. There is no production virtual machine.
+- **Local database harness:** Docker/Podman is required only for local/CI
+  Supabase reset and pgTAP execution, never for the hosted deployment.
 
 ## Agent Workflow Rules
 

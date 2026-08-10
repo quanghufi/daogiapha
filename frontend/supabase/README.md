@@ -1,5 +1,9 @@
 # Supabase database source of truth
 
+Supabase Cloud is the production backend for Auth, PostgreSQL, and Storage;
+Vercel hosts the Next.js application. The local CLI/Docker commands in this
+file are test-harness commands only and do not describe a production VM.
+
 The ordered files in `migrations/` are the only canonical migration chain for local reset, CI, and future deployments. Supabase applies them lexicographically, then loads `seed.sql` for deterministic local security fixtures.
 
 From `frontend/`, use `pnpm db:start` and `pnpm db:reset` for the local stack.

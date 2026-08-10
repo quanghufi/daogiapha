@@ -44,6 +44,13 @@ Phan mem quan ly gia pha dien tu giup gin giu va truyen thua thong tin dong ho q
 | Deployment | Vercel + Supabase Cloud |
 | Cost | **$0/thang** (100% free tier) |
 
+### Production topology
+
+Production does not use a virtual machine: Vercel hosts the Next.js
+application, while Supabase Cloud provides Auth, PostgreSQL, and Storage.
+Docker/Podman mentioned in the local setup is only the local/CI Supabase test
+harness; production changes follow the hosted Supabase rollout runbook.
+
 ## Quick Start
 
 ```bash
