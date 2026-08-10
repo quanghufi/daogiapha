@@ -7,13 +7,12 @@
 
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useProfiles,
   useUpdateUserRole,
-  useUpdateLinkedPerson,
-  useUpdateEditRootPerson,
+  useUpdateUserMapping,
   useVerifyUser,
   useSuspendUser,
   useUnsuspendUser,
@@ -108,26 +107,52 @@ function TreeMappingDialog({ user, open, onOpenChange }: TreeMappingDialogProps)
   const { data: initialLinked } = usePerson(user.linked_person);
   const { data: initialEditRoot } = usePerson(user.edit_root_person_id);
 
-  const [linkedPerson, setLinkedPerson] = useState<SearchPerson | null>(null);
-  const [editRootPerson, setEditRootPerson] = useState<SearchPerson | null>(null);
+  // Remount the stateful form when its server-backed mapping changes. This
+  // keeps initial values in a lazy state initializer and avoids a synchronous
+  // setState effect that would cause cascading renders.
+  const mappingKey = [
+    user.user_id,
+    initialLinked?.id ?? (user.linked_person ? 'loading-linked' : 'none-linked'),
+    initialEditRoot?.id ?? (user.edit_root_person_id ? 'loading-root' : 'none-root'),
+  ].join(':');
 
-  useEffect(() => {
-    if (open && (initialLinked !== undefined || !user.linked_person)) {
-      setLinkedPerson(initialLinked ?? null);
-      setEditRootPerson(initialEditRoot ?? null);
-    }
-  }, [open, initialLinked, initialEditRoot, user.linked_person]);
+  return (
+    <TreeMappingDialogForm
+      key={mappingKey}
+      user={user}
+      open={open}
+      onOpenChange={onOpenChange}
+      initialLinked={initialLinked ?? null}
+      initialEditRoot={initialEditRoot ?? null}
+    />
+  );
+}
+
+interface TreeMappingDialogFormProps extends TreeMappingDialogProps {
+  initialLinked: SearchPerson | null;
+  initialEditRoot: SearchPerson | null;
+}
+
+function TreeMappingDialogForm({
+  user,
+  open,
+  onOpenChange,
+  initialLinked,
+  initialEditRoot,
+}: TreeMappingDialogFormProps) {
+  const [linkedPerson, setLinkedPerson] = useState<SearchPerson | null>(initialLinked);
+  const [editRootPerson, setEditRootPerson] = useState<SearchPerson | null>(initialEditRoot);
 
   const handleClose = () => onOpenChange(false);
-  const updateLinked = useUpdateLinkedPerson();
-  const updateEditRoot = useUpdateEditRootPerson();
+  const updateMapping = useUpdateUserMapping();
 
   const handleSave = async () => {
     try {
-      await Promise.all([
-        updateLinked.mutateAsync({ userId: user.user_id, personId: linkedPerson?.id ?? null }),
-        updateEditRoot.mutateAsync({ userId: user.user_id, personId: editRootPerson?.id ?? null }),
-      ]);
+      await updateMapping.mutateAsync({
+        userId: user.user_id,
+        linkedPersonId: linkedPerson?.id ?? null,
+        editRootPersonId: user.role === 'editor' ? editRootPerson?.id ?? null : null,
+      });
       toast.success(`Đã lưu cài đặt cây cho ${user.full_name || user.email}`);
       handleClose();
     } catch (err) {
@@ -136,7 +161,7 @@ function TreeMappingDialog({ user, open, onOpenChange }: TreeMappingDialogProps)
     }
   };
 
-  const isSaving = updateLinked.isPending || updateEditRoot.isPending;
+  const isSaving = updateMapping.isPending;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
@@ -556,7 +581,7 @@ export default function UsersPage() {
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <Avatar className="h-9 w-9">
-                          <AvatarImage src={user.avatar_url} />
+                          <AvatarImage src={user.avatar_url || undefined} />
                           <AvatarFallback>
                             {(user.full_name || user.email).charAt(0).toUpperCase()}
                           </AvatarFallback>

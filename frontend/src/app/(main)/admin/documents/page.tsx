@@ -10,7 +10,7 @@
 import { useState, useRef } from 'react';
 import { useAuth } from '@/components/auth/auth-provider';
 import { useAllDocuments, useCreateDocument, useUpdateDocument, useArchiveDocument, useRestoreDocument, useDeleteDocument } from '@/hooks/use-documents';
-import { supabase } from '@/lib/supabase';
+import { uploadDocumentFile } from '@/lib/supabase-storage';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -105,28 +105,17 @@ export default function AdminDocumentsPage() {
 
     setIsUploading(true);
     try {
-      // Upload file to Supabase storage
-      const ext = selectedFile.name.split('.').pop() || 'bin';
-      const path = `documents/${Date.now()}.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('media')
-        .upload(path, selectedFile, {
-          cacheControl: '3600',
-          upsert: false,
-          contentType: selectedFile.type,
-        });
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage.from('media').getPublicUrl(path);
+      // Upload to the private documents bucket. The database stores the path;
+      // readers resolve a short-lived signed URL through useDocuments().
+      const path = await uploadDocumentFile(selectedFile);
 
       const input: CreateClanDocumentInput = {
         title: title.trim(),
         description: description.trim() || undefined,
         category: docCategory,
-        file_url: urlData.publicUrl,
-        file_type: selectedFile.type || ext,
+        file_url: path,
+        file_path: path,
+        file_type: selectedFile.type,
         file_size: selectedFile.size,
         uploaded_by: profile.id,
       };

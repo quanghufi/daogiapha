@@ -132,7 +132,7 @@ Xây dựng phần mềm gia phả điện tử **miễn phí, mã nguồn mở*
 | **UI** | TailwindCSS + shadcn/ui | Modern, accessible |
 | **Database** | Supabase (PostgreSQL) | Free, powerful, Auth included |
 | **Deploy** | Vercel | Free, auto-deploy |
-| **State** | Zustand | Simple, lightweight |
+| **State** | React Context + React Query | Auth state + server cache |
 
 ---
 

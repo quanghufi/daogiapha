@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/auth/auth-provider';
+import { usePersonCapabilities } from '@/hooks/use-person-capabilities';
 import type { PersonFormData } from '@/lib/validations/person';
 
 interface PageProps {
@@ -28,13 +29,14 @@ interface PageProps {
 export default function EditPersonPage({ params }: PageProps) {
   const { id } = use(params);
   const router = useRouter();
-  const { user, isEditor, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { data: person, isLoading, error } = usePerson(id);
+  const { data: capabilities, isLoading: capabilityLoading } = usePersonCapabilities(id);
   const updateMutation = useUpdatePerson();
 
   const handleSubmit = async (data: PersonFormData) => {
-    if (!user || !isEditor) {
-      toast.error('Bạn cần đăng nhập với quyền admin hoặc editor để chỉnh sửa');
+    if (!user || !capabilities.canEdit) {
+      toast.error('Bạn không có quyền chỉnh sửa thành viên này');
       return;
     }
     if (!person) {
@@ -53,7 +55,7 @@ export default function EditPersonPage({ params }: PageProps) {
     });
   };
 
-  if (authLoading || isLoading) {
+  if (authLoading || isLoading || capabilityLoading) {
     return (
       <div className="container mx-auto p-4 max-w-4xl">
         <Skeleton className="h-8 w-48 mb-6" />
@@ -68,7 +70,7 @@ export default function EditPersonPage({ params }: PageProps) {
     );
   }
 
-  if (!user || !isEditor) {
+  if (!user || !capabilities.canEdit) {
     return (
       <div className="container mx-auto p-4 max-w-4xl">
         <Card className="border-orange-200">
@@ -76,7 +78,9 @@ export default function EditPersonPage({ params }: PageProps) {
             <Lock className="h-10 w-10 text-orange-400 mx-auto mb-4" />
             <p className="text-orange-700 font-medium mb-2">Cần quyền chỉnh sửa</p>
             <p className="text-muted-foreground text-sm mb-4">
-              {!user ? 'Vui lòng đăng nhập để chỉnh sửa thông tin.' : 'Tài khoản của bạn chưa có quyền admin hoặc editor.'}
+              {!user
+                ? 'Vui lòng đăng nhập để chỉnh sửa thông tin.'
+                : 'Tài khoản của bạn không có quyền chỉnh sửa thành viên này.'}
             </p>
             <div className="flex gap-2 justify-center">
               {!user && (

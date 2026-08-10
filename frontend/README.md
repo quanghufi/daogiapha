@@ -1,14 +1,19 @@
-# 🌳 Gia Phả Điện Tử - Frontend
-
-**Họ Đặng làng Kỷ Các**
+# 🌳 AncestorTree – Đào tộc Ninh thôn
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
 - Node.js 22+
-- pnpm
-- Supabase account
+- pnpm 10.30.3
+- Docker Desktop (for the local Supabase stack)
+- A Supabase project for hosted deployments
+
+### Production topology
+
+Vercel runs the Next.js application and Supabase Cloud provides Auth,
+PostgreSQL, and Storage. No production virtual machine is required. Docker or
+Podman is only used by local/CI database reset and pgTAP tests.
 
 ### Installation
 
@@ -28,7 +33,7 @@ cp .env.local.example .env.local
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+Open [http://localhost:4000](http://localhost:4000)
 
 ### Build
 
@@ -38,10 +43,19 @@ pnpm build
 
 ## 🗄️ Database Setup
 
-1. Create a new Supabase project at [supabase.com](https://supabase.com)
-2. Go to SQL Editor
-3. Run the SQL in `supabase/database-setup.sql`
-4. Copy your project URL and anon key to `.env.local`
+From `frontend/`, start and rebuild the local database with the checked-in scripts:
+
+```bash
+pnpm db:start
+pnpm db:reset
+```
+
+`pnpm db:reset` applies the ordered files in `supabase/migrations/`, then loads
+the deterministic local fixtures from `supabase/seed.sql`. The chain uses the
+expand → deploy application → table lockdown → storage lockdown flow; the
+admin safety migration is applied after the application is ready.
+
+`frontend/supabase/legacy/` is a historical archive, not a migration source. Never run those files, and never run `pnpm db:reset` against production. Production changes must use a reviewed, forward-only migration deployment.
 
 ## 📁 Project Structure
 
@@ -66,8 +80,7 @@ src/
 │   ├── supabase-data.ts # Data operations
 │   └── utils.ts         # Utilities
 ├── hooks/               # React hooks
-├── stores/              # Zustand stores
-└── types/               # TypeScript types
+└── types/               # Shared domain and capability types
 ```
 
 ## 🛠️ Tech Stack
@@ -76,7 +89,7 @@ src/
 - **Language:** TypeScript
 - **Styling:** Tailwind CSS 4
 - **UI Components:** shadcn/ui
-- **State:** Zustand + React Query
+- **State:** TanStack React Query (no Zustand)
 - **Database:** Supabase (PostgreSQL)
 - **Auth:** Supabase Auth
 

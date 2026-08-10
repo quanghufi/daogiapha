@@ -39,7 +39,7 @@ export function PersonCard({ person, showDetails = true }: PersonCardProps) {
         <CardContent className="p-4">
           <div className="flex items-start gap-4">
             <Avatar className="h-14 w-14">
-              <AvatarImage src={person.avatar_url} alt={person.display_name} />
+              <AvatarImage src={person.avatar_url || undefined} alt={person.display_name} />
               <AvatarFallback className={genderColor}>
                 {initials || <User className="h-6 w-6" />}
               </AvatarFallback>

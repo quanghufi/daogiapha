@@ -9,7 +9,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { usePeople, useStats } from '@/hooks/use-people';
+import { usePeoplePage, useStats } from '@/hooks/use-people';
 import { PersonCard } from '@/components/people/person-card';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -20,13 +20,22 @@ import { Search, Filter, Users, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 
 export default function PeoplePage() {
-  const { data: people, isLoading, error } = usePeople();
-  const { data: stats } = useStats();
-  
   const [search, setSearch] = useState('');
   const [generationFilter, setGenerationFilter] = useState<string>('all');
   const [chiFilter, setChiFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const peopleQuery = usePeoplePage({
+    search: search.trim() || undefined,
+    generation: generationFilter === 'all' ? undefined : Number(generationFilter),
+    chi: chiFilter === 'all' ? undefined : Number(chiFilter),
+    isLiving: statusFilter === 'all' ? undefined : statusFilter === 'living',
+  });
+  const people = useMemo(
+    () => peopleQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [peopleQuery.data],
+  );
+  const { isLoading, error } = peopleQuery;
+  const { data: stats } = useStats();
 
   // Get unique generations and chi values
   const generations = useMemo(() => {
@@ -39,33 +48,7 @@ export default function PeoplePage() {
     return [...new Set(people.filter(p => p.chi).map(p => p.chi!))].sort((a, b) => a - b);
   }, [people]);
 
-  // Filter people
-  const filteredPeople = useMemo(() => {
-    if (!people) return [];
-    
-    return people.filter(person => {
-      // Search filter
-      if (search && !person.display_name.toLowerCase().includes(search.toLowerCase())) {
-        return false;
-      }
-      
-      // Generation filter
-      if (generationFilter !== 'all' && person.generation !== parseInt(generationFilter)) {
-        return false;
-      }
-      
-      // Chi filter
-      if (chiFilter !== 'all' && person.chi !== parseInt(chiFilter)) {
-        return false;
-      }
-      
-      // Status filter
-      if (statusFilter === 'living' && !person.is_living) return false;
-      if (statusFilter === 'deceased' && person.is_living) return false;
-      
-      return true;
-    });
-  }, [people, search, generationFilter, chiFilter, statusFilter]);
+  const filteredPeople = people;
 
   const hasFilters = search || generationFilter !== 'all' || chiFilter !== 'all' || statusFilter !== 'all';
 
@@ -229,6 +212,17 @@ export default function PeoplePage() {
             {filteredPeople.map(person => (
               <PersonCard key={person.id} person={person} />
             ))}
+          </div>
+        )}
+        {peopleQuery.hasNextPage && (
+          <div className="flex justify-center mt-5">
+            <Button
+              variant="outline"
+              onClick={() => peopleQuery.fetchNextPage()}
+              disabled={peopleQuery.isFetchingNextPage}
+            >
+              {peopleQuery.isFetchingNextPage ? 'Đang tải...' : 'Tải thêm'}
+            </Button>
           </div>
         )}
       </div>

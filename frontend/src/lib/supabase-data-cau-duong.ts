@@ -15,10 +15,10 @@ import type {
   CauDuongAssignment,
   CauDuongEligibleMember,
   CauDuongCeremonyType,
-  CauDuongStatus,
-  CAU_DUONG_CEREMONY_ORDER,
 } from '@/types';
 import type { Person } from '@/types';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -220,18 +220,32 @@ export async function getEligibleMembersInDFSOrder(
   if (!pool) throw new Error('Không tìm thấy nhóm Cầu đương');
 
   // 2. Lấy tất cả dữ liệu cần thiết song song
-  const ELIGIBLE_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year, is_living, avatar_url';
+  const ELIGIBLE_PERSON_COLUMNS = 'id, display_name, gender, generation, birth_year, is_living, avatar_url, avatar_path';
   const [peopleRes, familiesRes, childrenRes] = await Promise.all([
-    supabase.from('people').select(ELIGIBLE_PERSON_COLUMNS),
-    supabase.from('families').select('id, father_id, sort_order'),
-    supabase.from('children').select('family_id, person_id, sort_order'),
+    supabase.from('people_visible').select(ELIGIBLE_PERSON_COLUMNS),
+    supabase.from('families_visible').select('id, father_id, sort_order'),
+    supabase.from('children_visible').select('family_id, person_id, sort_order'),
   ]);
 
   if (peopleRes.error) throw peopleRes.error;
   if (familiesRes.error) throw familiesRes.error;
   if (childrenRes.error) throw childrenRes.error;
 
-  const allPeople = peopleRes.data as Person[];
+  const rawPeople = peopleRes.data as Person[];
+  const avatarUrls = await resolveStorageUrls(rawPeople.map((person) => {
+    const raw = person.avatar_path ?? person.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: person.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : person.avatar_url ?? null,
+    };
+  }));
+  const allPeople = rawPeople.map((person) => ({
+    ...person,
+    avatar_url: avatarUrls[person.id] ?? person.avatar_url ?? null,
+  }));
   const allFamilies = familiesRes.data || [];
   const allChildren = childrenRes.data || [];
 
@@ -424,13 +438,27 @@ export async function getCauDuongAssignmentsWithPeople(
   if (personIds.size === 0) return assignments.map(a => ({ ...a, host_person: null, actual_host_person: null }));
 
   const { data: people, error } = await supabase
-    .from('people')
+    .from('people_visible')
     .select('*')
     .in('id', Array.from(personIds));
 
   if (error) throw error;
 
-  const peopleById = new Map<string, Person>((people || []).map(p => [p.id, p]));
+  const rawPeople = (people || []) as Person[];
+  const avatarUrls = await resolveStorageUrls(rawPeople.map((person) => {
+    const raw = person.avatar_path ?? person.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: person.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : person.avatar_url ?? null,
+    };
+  }));
+  const peopleById = new Map<string, Person>(rawPeople.map((person) => [
+    person.id,
+    { ...person, avatar_url: avatarUrls[person.id] ?? person.avatar_url ?? null },
+  ]));
 
   return assignments.map(a => ({
     ...a,

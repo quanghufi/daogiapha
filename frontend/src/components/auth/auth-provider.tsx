@@ -23,9 +23,9 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-async function fetchProfile(userId: string): Promise<Profile | null> {
+async function fetchProfile(): Promise<Profile | null> {
   try {
-    return await getProfile(userId);
+    return await getProfile();
   } catch {
     console.error('[Auth] Failed to load profile');
     return null;
@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
-    const p = await fetchProfile(user.id);
+    const p = await fetchProfile();
     if (p) setProfile(p);
   }, [user]);
 
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setUser(s?.user ?? null);
       if (s?.user) {
-        const p = await fetchProfile(s.user.id);
+        const p = await fetchProfile();
         setProfile(p);
       }
       setIsLoading(false);
@@ -68,9 +68,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(s?.user ?? null);
 
         if (s?.user) {
-          const userId = s.user.id;
           // Detached — runs after this callback returns, outside the lock window.
-          fetchProfile(userId).then((p) => {
+          fetchProfile().then((p) => {
             setProfile(p);
           }).catch((err) => {
             console.error('[Auth] onAuthStateChange:fetchProfile error', err);

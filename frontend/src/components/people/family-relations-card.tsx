@@ -17,7 +17,11 @@ import {
   useAddChildToFamilyMutation,
   useCreateSingleParentFamily,
 } from '@/hooks/use-families';
-import { useSearchPeople, useCreatePerson } from '@/hooks/use-people';
+import {
+  useCreateChildPerson,
+  useCreateSpousePerson,
+  useSearchPeople,
+} from '@/hooks/use-people';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -32,7 +36,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Users, Plus, Search, UserPlus } from 'lucide-react';
-import type { Person, PersonRelations, SearchPerson } from '@/types';
+import type { Family, Person, PersonRelations, SearchPerson } from '@/types';
 import { GENDER } from '@/lib/constants';
 
 // ─── PersonLink ───────────────────────────────────────────────────────────────
@@ -245,7 +249,7 @@ interface AddRelationDialogProps {
   onClose: () => void;
   mode: DialogMode;
   currentPerson: Person;
-  targetFamilyId?: string; // for child mode: which family to add to
+  targetFamily?: Family;
   onSuccess: () => void;
 }
 
@@ -254,12 +258,13 @@ function AddRelationDialog({
   onClose,
   mode,
   currentPerson,
-  targetFamilyId,
+  targetFamily,
   onSuccess,
 }: AddRelationDialogProps) {
   const [tab, setTab] = useState<'new' | 'existing'>('new');
   const [isSaving, setIsSaving] = useState(false);
-  const createPersonMutation = useCreatePerson();
+  const createChildPersonMutation = useCreateChildPerson();
+  const createSpousePersonMutation = useCreateSpousePerson();
   const createSpouseFamilyMutation = useCreateSpouseFamily();
   const addChildMutation = useAddChildToFamilyMutation(currentPerson.id);
   const createSingleParentFamilyMutation = useCreateSingleParentFamily();
@@ -278,7 +283,7 @@ function AddRelationDialog({
   const handleCreateNew = async (data: QuickPersonData) => {
     setIsSaving(true);
     try {
-      const newPerson = await createPersonMutation.mutateAsync({
+      const personInput = {
         handle: generateHandle(data.display_name),
         display_name: data.display_name,
         gender: data.gender,
@@ -287,28 +292,22 @@ function AddRelationDialog({
         is_living: true,
         is_patrilineal: mode === 'child',
         privacy_level: 0,
-      });
+      };
 
       if (mode === 'spouse') {
-        await createSpouseFamilyMutation.mutateAsync({
-          personId: currentPerson.id,
-          personGender: currentPerson.gender,
-          spouseId: newPerson.id,
+        await createSpousePersonMutation.mutateAsync({
+          input: personInput,
+          anchorPersonId: currentPerson.id,
         });
       } else {
-        let familyId = targetFamilyId;
-        if (!familyId) {
-          // Auto-create single-parent family when no family exists yet
-          const newFamily = await createSingleParentFamilyMutation.mutateAsync({
-            personId: currentPerson.id,
-            personGender: currentPerson.gender,
-          });
-          familyId = newFamily.id;
-        }
-        await addChildMutation.mutateAsync({
-          familyId,
-          childPersonId: newPerson.id,
-          sortOrder: 99,
+        const fatherId = targetFamily?.father_id
+          ?? (currentPerson.gender === GENDER.MALE ? currentPerson.id : null);
+        const motherId = targetFamily?.mother_id
+          ?? (currentPerson.gender === GENDER.FEMALE ? currentPerson.id : null);
+        await createChildPersonMutation.mutateAsync({
+          input: personInput,
+          fatherId,
+          motherId,
         });
       }
 
@@ -332,7 +331,7 @@ function AddRelationDialog({
           spouseId: person.id,
         });
       } else {
-        let familyId = targetFamilyId;
+        let familyId = targetFamily?.id;
         if (!familyId) {
           // Auto-create single-parent family when no family exists yet
           const newFamily = await createSingleParentFamilyMutation.mutateAsync({
@@ -411,7 +410,7 @@ interface OwnFamilySectionProps {
   canEdit: boolean;
   index: number;
   totalFamilies: number;
-  onAddChild: (familyId: string) => void;
+  onAddChild: (family: Family) => void;
 }
 
 function OwnFamilySection({
@@ -458,7 +457,7 @@ function OwnFamilySection({
               variant="ghost"
               size="sm"
               className="h-6 text-xs px-2"
-              onClick={() => onAddChild(family.id)}
+              onClick={() => onAddChild(family)}
             >
               <Plus className="h-3 w-3 mr-1" />
               Thêm con
@@ -489,21 +488,21 @@ interface FamilyRelationsCardProps {
 export function FamilyRelationsCard({ person, canEdit }: FamilyRelationsCardProps) {
   const { data: relations, isLoading, refetch } = usePersonRelations(person.id);
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null);
-  const [targetFamilyId, setTargetFamilyId] = useState<string | undefined>();
+  const [targetFamily, setTargetFamily] = useState<Family | undefined>();
 
   const openSpouseDialog = () => {
     setDialogMode('spouse');
-    setTargetFamilyId(undefined);
+    setTargetFamily(undefined);
   };
 
-  const openChildDialog = (familyId: string) => {
+  const openChildDialog = (family: Family) => {
     setDialogMode('child');
-    setTargetFamilyId(familyId);
+    setTargetFamily(family);
   };
 
   const closeDialog = () => {
     setDialogMode(null);
-    setTargetFamilyId(undefined);
+    setTargetFamily(undefined);
   };
 
   if (isLoading) {
@@ -619,7 +618,7 @@ export function FamilyRelationsCard({ person, canEdit }: FamilyRelationsCardProp
                     size="sm"
                     onClick={() => {
                       setDialogMode('child');
-                      setTargetFamilyId(undefined);
+                      setTargetFamily(undefined);
                     }}
                   >
                     <Plus className="h-4 w-4 mr-1" />
@@ -642,7 +641,7 @@ export function FamilyRelationsCard({ person, canEdit }: FamilyRelationsCardProp
           onClose={closeDialog}
           mode={dialogMode}
           currentPerson={person}
-          targetFamilyId={targetFamilyId}
+          targetFamily={targetFamily}
           onSuccess={() => refetch()}
         />
       )}

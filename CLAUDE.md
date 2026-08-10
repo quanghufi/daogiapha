@@ -7,6 +7,10 @@
 - **Tech Stack:** Next.js 16, React 19, TypeScript 5, Tailwind CSS 4, Supabase, TanStack Query v5
 - **Package Manager:** pnpm (do NOT use npm or yarn)
 - **Dev Port:** localhost:4000
+- **Production topology:** Vercel hosts Next.js; Supabase Cloud hosts Auth,
+  PostgreSQL, and Storage. There is no production virtual machine.
+- **Local database harness:** Docker/Podman is required only for local/CI
+  Supabase reset and pgTAP execution, never for the hosted deployment.
 
 ## Agent Workflow Rules
 
@@ -57,7 +61,8 @@ pnpm build            # Production build (use to verify changes)
 pnpm lint             # ESLint
 ```
 
-Environment variables (no .env.local.example exists — create manually):
+Environment variables (copy `frontend/.env.local.example` and replace only
+local/project placeholders):
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
@@ -112,16 +117,19 @@ frontend/src/
 │   ├── use-events.ts               # Events
 │   ├── use-media.ts                # Media/photos
 │   ├── use-profiles.ts             # User profiles
-│   ├── use-can-edit.ts             # Subtree edit permission (FR-508/510)
+│   ├── use-person-capabilities.ts  # Database-backed person capabilities
 │   └── use-mobile.ts               # Mobile viewport detection
 ├── lib/
-│   ├── supabase.ts                 # Supabase client (browser + server)
+│   ├── supabase.ts                 # Compatibility re-export of browser client
+│   ├── supabase/browser.ts         # Browser client
+│   ├── supabase/server-session.ts  # Cookie-bound server session client
+│   ├── supabase/service-role.ts    # Server-only service-role client
 │   ├── supabase-data.ts            # Core data: people, families, children, profiles, events, contributions, media
 │   ├── supabase-data-achievements.ts
 │   ├── supabase-data-cau-duong.ts  # Includes DFS algorithm for rotation order
 │   ├── supabase-data-charter.ts    # clan_articles CRUD
 │   ├── supabase-data-fund.ts       # fund_transactions + scholarships
-│   ├── supabase-storage.ts         # Storage upload/delete (bucket: 'media', 5MB limit)
+│   ├── supabase-storage.ts         # Object-path upload + signed URL resolution
 │   ├── book-generator.ts           # Printable book data (used directly, no hook)
 │   ├── gedcom-export.ts            # GEDCOM 5.5.1 export (used directly, no hook)
 │   ├── lunar-calendar.ts           # Lunar-solar date conversion
@@ -132,15 +140,25 @@ frontend/src/
 │   └── index.ts                    # All TypeScript type definitions (single file)
 ```
 
-Database migrations (run in Supabase SQL Editor, in order):
+Canonical database source of truth:
 ```
 frontend/supabase/
-├── database-setup.sql              # Core 7 tables: people, families, children, profiles, contributions, events, media
-├── sprint6-migration.sql           # 4 tables: achievements, fund_transactions, scholarships, clan_articles
-├── cau-duong-migration.sql         # 2 tables: cau_duong_pools, cau_duong_assignments
-├── sprint75-migration.sql          # ALTER profiles + is_person_in_subtree() function
-└── storage-setup.sql               # Supabase Storage bucket 'media'
+├── migrations/                     # Canonical SQL chain, applied lexicographically
+├── seed.sql                        # Deterministic local security fixtures
+├── tests/database/                 # pgTAP database contracts
+└── legacy/                         # Historical SQL archive; never apply
 ```
+
+Local database workflow (Docker or Podman required):
+```bash
+cd frontend
+pnpm db:start
+pnpm db:reset      # Applies migrations/, then seed.sql
+pnpm test:db
+pnpm db:stop
+```
+
+`frontend/supabase/legacy/` is not a migration source. Never run legacy SQL or `pnpm db:reset` against production.
 
 SDLC docs:
 ```

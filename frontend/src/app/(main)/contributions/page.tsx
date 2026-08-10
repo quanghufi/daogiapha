@@ -8,10 +8,11 @@
 
 'use client';
 
-import { useState, useMemo } from 'react';
+import { use, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth/auth-provider';
-import { usePeople } from '@/hooks/use-people';
+import { usePeople, usePerson } from '@/hooks/use-people';
+import { usePersonCapabilities } from '@/hooks/use-person-capabilities';
 import { useContributions, useCreateContribution } from '@/hooks/use-contributions';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -44,9 +45,10 @@ import {
   XCircle,
   Send,
 } from 'lucide-react';
-import type { ChangeType, ContributionStatus } from '@/types';
+import type { ChangeType, ContributionStatus, Person } from '@/types';
 import { toast } from 'sonner';
 import { formatDate } from '@/lib/format';
+import { getRequestedContributionTarget } from '@/lib/contribution-target';
 
 const STATUS_CONFIG: Record<ContributionStatus, { label: string; icon: typeof Clock; variant: 'default' | 'secondary' | 'destructive' }> = {
   pending: { label: 'Chờ duyệt', icon: Clock, variant: 'default' },
@@ -77,14 +79,30 @@ function getFieldLabel(key: string): string {
   return FIELD_OPTIONS.find(f => f.value === key)?.label || key;
 }
 
-function NewContributionDialog({ onClose }: { onClose: () => void }) {
-  const { profile } = useAuth();
+function NewContributionDialog({
+  initialTargetPerson,
+  onClose,
+}: {
+  initialTargetPerson?: Person;
+  onClose: () => void;
+}) {
+  const { user } = useAuth();
   const { data: people } = usePeople();
   const createContribution = useCreateContribution();
 
   const [changeType, setChangeType] = useState<ChangeType>('update');
-  const [targetPerson, setTargetPerson] = useState('');
+  const [targetPerson, setTargetPerson] = useState(initialTargetPerson?.id ?? '');
   const [reason, setReason] = useState('');
+  const { data: targetCapabilities, isFetching: isCheckingTarget } = usePersonCapabilities(
+    targetPerson || undefined,
+  );
+
+  const selectablePeople = useMemo(() => {
+    if (!initialTargetPerson || people?.some((person) => person.id === initialTargetPerson.id)) {
+      return people ?? [];
+    }
+    return [initialTargetPerson, ...(people ?? [])];
+  }, [initialTargetPerson, people]);
 
   // Dynamic fields for changes
   const [fieldName, setFieldName] = useState('');
@@ -108,12 +126,16 @@ function NewContributionDialog({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) {
+    if (!user) {
       toast.error('Vui lòng đăng nhập');
       return;
     }
     if (!targetPerson) {
       toast.error('Vui lòng chọn thành viên');
+      return;
+    }
+    if (!targetCapabilities.canSuggest) {
+      toast.error('Bạn không có quyền gửi đề xuất cho thành viên này');
       return;
     }
     if (Object.keys(changes).length === 0) {
@@ -123,7 +145,6 @@ function NewContributionDialog({ onClose }: { onClose: () => void }) {
 
     try {
       await createContribution.mutateAsync({
-        author_id: profile.id,
         target_person: targetPerson,
         change_type: changeType,
         changes,
@@ -159,7 +180,7 @@ function NewContributionDialog({ onClose }: { onClose: () => void }) {
             <SelectValue placeholder="Chọn thành viên..." />
           </SelectTrigger>
           <SelectContent>
-            {people?.map(p => (
+            {selectablePeople.map(p => (
               <SelectItem key={p.id} value={p.id}>
                 {p.display_name} (Đời {p.generation})
               </SelectItem>
@@ -228,7 +249,11 @@ function NewContributionDialog({ onClose }: { onClose: () => void }) {
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
-        <Button type="submit" disabled={createContribution.isPending} className="gap-2">
+        <Button
+          type="submit"
+          disabled={createContribution.isPending || isCheckingTarget || !targetCapabilities.canSuggest}
+          className="gap-2"
+        >
           <Send className="h-4 w-4" />
           {createContribution.isPending ? 'Đang gửi...' : 'Gửi đề xuất'}
         </Button>
@@ -237,11 +262,32 @@ function NewContributionDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function ContributionsPage() {
+interface ContributionsPageProps {
+  searchParams: Promise<{
+    person?: string | string[];
+    open?: string | string[];
+  }>;
+}
+
+export default function ContributionsPage({ searchParams }: ContributionsPageProps) {
+  const query = use(searchParams);
   const { user, profile } = useAuth();
   const { data: contributions, isLoading } = useContributions(undefined, !!user);
   const { data: people } = usePeople();
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const requestedTargetId = getRequestedContributionTarget(query);
+  const { data: requestedTarget } = usePerson(requestedTargetId ?? undefined);
+  const [manualDialogOpen, setManualDialogOpen] = useState(false);
+  const [queryDialogDismissed, setQueryDialogDismissed] = useState(false);
+  const dialogOpen = manualDialogOpen || Boolean(requestedTarget && !queryDialogDismissed);
+
+  const handleDialogOpenChange = (open: boolean) => {
+    if (open) {
+      setManualDialogOpen(true);
+      return;
+    }
+    setManualDialogOpen(false);
+    setQueryDialogDismissed(true);
+  };
 
   const peopleMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -285,7 +331,7 @@ export default function ContributionsPage() {
           </div>
         </div>
 
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
           <DialogTrigger asChild>
             <Button className="gap-2">
               <Plus className="h-4 w-4" /> Đề xuất mới
@@ -298,7 +344,11 @@ export default function ContributionsPage() {
                 Gửi yêu cầu cập nhật thông tin. Quản trị viên sẽ xem xét và phê duyệt.
               </DialogDescription>
             </DialogHeader>
-            <NewContributionDialog onClose={() => setDialogOpen(false)} />
+            <NewContributionDialog
+              key={requestedTarget?.id ?? 'manual'}
+              initialTargetPerson={requestedTarget ?? undefined}
+              onClose={() => handleDialogOpenChange(false)}
+            />
           </DialogContent>
         </Dialog>
       </div>
@@ -338,7 +388,7 @@ export default function ContributionsPage() {
                         <span className="font-medium">
                           {CHANGE_TYPE_LABELS[c.change_type]}
                         </span>
-                        {person && (
+                        {person && c.target_person && (
                           <Link href={`/people/${c.target_person}`} className="text-sm hover:underline text-muted-foreground">
                             {person}
                           </Link>

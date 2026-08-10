@@ -8,19 +8,51 @@
 
 'use client';
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getPeople,
   getPerson,
   createPerson,
+  createChildPerson,
+  createSpousePerson,
   updatePerson,
   deletePerson,
   searchPeople,
   getPeopleByGeneration,
   getStats,
   cascadeGenerationUpdate,
+  getPeoplePage,
+  type PeoplePageFilters,
 } from '@/lib/supabase-data';
 import type { CreatePersonInput, UpdatePersonInput } from '@/types';
+import { STORAGE_BUCKET } from '@/lib/constants';
+import { getStorageObjectPath, resolveStorageUrls } from '@/lib/supabase-storage';
+import { SIGNED_URL_STALE_TIME_MS } from '@/hooks/use-storage-urls';
+
+type PersonWithAvatar = {
+  id: string;
+  avatar_url?: string | null;
+  avatar_path?: string | null;
+};
+
+async function resolvePersonAvatars<T extends PersonWithAvatar>(rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const references = rows.map((row) => {
+    const raw = row.avatar_path ?? row.avatar_url ?? null;
+    const path = getStorageObjectPath(raw, STORAGE_BUCKET);
+    return {
+      key: row.id,
+      bucket: STORAGE_BUCKET,
+      path,
+      fallbackUrl: path ? null : row.avatar_url ?? null,
+    };
+  });
+  const urls = await resolveStorageUrls(references);
+  return rows.map((row) => ({
+    ...row,
+    avatar_url: urls[row.id] ?? row.avatar_url ?? null,
+  }));
+}
 
 // Query keys
 export const peopleKeys = {
@@ -39,30 +71,53 @@ export const peopleKeys = {
 export function usePeople() {
   return useQuery({
     queryKey: peopleKeys.lists(),
-    queryFn: getPeople,
+    queryFn: async () => resolvePersonAvatars(await getPeople()),
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
+  });
+}
+
+/** Directory/listing query: database-filtered pages of at most 100 rows. */
+export function usePeoplePage(filters: PeoplePageFilters = {}) {
+  return useInfiniteQuery({
+    queryKey: [...peopleKeys.lists(), 'cursor', filters] as const,
+    queryFn: async ({ pageParam }) => {
+      const page = await getPeoplePage(pageParam, 100, filters);
+      return { ...page, items: await resolvePersonAvatars(page.items) };
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 
 export function usePerson(id: string | undefined) {
   return useQuery({
     queryKey: peopleKeys.detail(id!),
-    queryFn: () => getPerson(id!),
+    queryFn: async () => {
+      const person = await getPerson(id!);
+      return person ? (await resolvePersonAvatars([person]))[0] : null;
+    },
     enabled: !!id,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
+    gcTime: SIGNED_URL_STALE_TIME_MS + 15 * 60 * 1000,
   });
 }
 
 export function useSearchPeople(query: string) {
   return useQuery({
     queryKey: peopleKeys.search(query),
-    queryFn: () => searchPeople(query),
+    queryFn: async () => resolvePersonAvatars(await searchPeople(query)),
     enabled: query.length >= 2,
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 
 export function usePeopleByGeneration(generation: number) {
   return useQuery({
     queryKey: peopleKeys.byGeneration(generation),
-    queryFn: () => getPeopleByGeneration(generation),
+    queryFn: async () => resolvePersonAvatars(await getPeopleByGeneration(generation)),
+    staleTime: SIGNED_URL_STALE_TIME_MS,
   });
 }
 
@@ -82,6 +137,46 @@ export function useCreatePerson() {
     mutationFn: (input: CreatePersonInput) => createPerson(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useCreateChildPerson() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      input,
+      fatherId,
+      motherId,
+    }: {
+      input: CreatePersonInput;
+      fatherId: string | null;
+      motherId: string | null;
+    }) => createChildPerson(input, fatherId, motherId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['families'] });
+      queryClient.invalidateQueries({ queryKey: ['tree'] });
+    },
+  });
+}
+
+export function useCreateSpousePerson() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      input,
+      anchorPersonId,
+    }: {
+      input: CreatePersonInput;
+      anchorPersonId: string;
+    }) => createSpousePerson(input, anchorPersonId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['families'] });
+      queryClient.invalidateQueries({ queryKey: ['tree'] });
     },
   });
 }

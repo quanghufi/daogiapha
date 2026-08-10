@@ -1,75 +1,40 @@
-/**
- * @project AncestorTree
- * @file src/app/api/admin/reset/route.ts
- * @description API route for admin data reset (requires admin password)
- * @version 1.0.0
- * @updated 2026-03-01
- */
+import { NextResponse } from 'next/server';
 
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createServerClient } from '@/lib/supabase';
-import { resetAllData } from '@/lib/supabase-data-settings';
+import {
+  AdminAuthError,
+  adminErrorResponse,
+  parseAdminPassword,
+  recordAdminAudit,
+  reauthenticateAdmin,
+  requireActiveAdmin,
+} from '@/lib/admin-auth';
+import { resetAllData } from '@/lib/backup-service';
 
-export async function POST(request: NextRequest) {
+const RESET_CONFIRMATION = 'XÓA TOÀN BỘ DỮ LIỆU';
+
+export async function POST(request: Request) {
+  let context: Awaited<ReturnType<typeof requireActiveAdmin>> | null = null;
   try {
-    const { email, password } = await request.json();
-
-    if (!email || !password) {
-      return NextResponse.json({ error: 'Email và mật khẩu là bắt buộc' }, { status: 400 });
+    context = await requireActiveAdmin(request);
+    const body = await request.json();
+    const password = parseAdminPassword(body);
+    if (!body || body.confirmation !== RESET_CONFIRMATION) {
+      throw new AdminAuthError('Reset confirmation is required', 400, 'reset_confirmation_required');
     }
-
-    // Verify admin credentials via Supabase Auth
-    const authClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    );
-    const { data: authData, error: authError } = await authClient.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (authError || !authData.user) {
-      return NextResponse.json({ error: 'Mật khẩu không đúng' }, { status: 401 });
-    }
-
-    // Verify user is admin (using service role to bypass RLS)
-    let admin;
-    try {
-      admin = createServerClient();
-    } catch {
-      return NextResponse.json(
-        { error: 'Lỗi cấu hình server: thiếu SUPABASE_SERVICE_ROLE_KEY' },
-        { status: 500 },
-      );
-    }
-
-    const { data: profile, error: profileError } = await admin
-      .from('profiles')
-      .select('role')
-      .eq('user_id', authData.user.id)
-      .single();
-
-    if (profileError) {
-      return NextResponse.json(
-        { error: `Không tìm thấy hồ sơ người dùng (${profileError.message})` },
-        { status: 403 },
-      );
-    }
-
-    if (!profile || profile.role !== 'admin') {
-      return NextResponse.json(
-        { error: `Bạn không có quyền quản trị viên (role hiện tại: ${profile?.role || 'không có'})` },
-        { status: 403 },
-      );
-    }
-
-    // Reset data
-    const result = await resetAllData();
-
-    return NextResponse.json(result);
+    await reauthenticateAdmin(context, password);
+    await recordAdminAudit(context, 'reset', 'started');
+    // Keep the actor-bound session for the SECURITY DEFINER RPC; a service-role
+    // JWT has no end-user auth.uid() and would fail the admin check.
+    const result = await resetAllData(context.sessionClient as never);
+    return NextResponse.json({ reset: result, media_preserved: true });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Lỗi không xác định';
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (context) {
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'reset_failed';
+      await recordAdminAudit(context, 'reset', 'failed', {}, code).catch(() => undefined);
+    }
+    const result = adminErrorResponse(error);
+    return NextResponse.json({ error: result.error, code: result.code }, { status: result.status });
   }
 }

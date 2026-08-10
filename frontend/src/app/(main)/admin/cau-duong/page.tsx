@@ -158,12 +158,10 @@ function PoolForm({
 // ─── Delegation / Reschedule / Complete dialogs ───────────────────────────────
 
 function DelegateDialog({
-  assignmentId,
   eligibleMembers,
   onConfirm,
   isPending,
 }: {
-  assignmentId: string;
   eligibleMembers: { person: { id: string; display_name: string } }[];
   onConfirm: (actualHostId: string, reason: string) => void;
   isPending: boolean;
@@ -224,11 +222,9 @@ function DelegateDialog({
 }
 
 function RescheduleDialog({
-  assignmentId,
   onConfirm,
   isPending,
 }: {
-  assignmentId: string;
   onConfirm: (actualDate: string, reason: string) => void;
   isPending: boolean;
 }) {
@@ -559,7 +555,6 @@ export default function AdminCauDuongPage() {
                         {canAction && (
                           <>
                             <DelegateDialog
-                              assignmentId={assignment.id}
                               eligibleMembers={eligibleMembers || []}
                               onConfirm={(actualHostId, reason) =>
                                 handleDelegate(assignment.id, actualHostId, reason)
@@ -567,7 +562,6 @@ export default function AdminCauDuongPage() {
                               isPending={updateAssignmentMutation.isPending}
                             />
                             <RescheduleDialog
-                              assignmentId={assignment.id}
                               onConfirm={(date, reason) =>
                                 handleReschedule(assignment.id, date, reason)
                               }

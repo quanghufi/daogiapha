@@ -10,7 +10,7 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { usePeople } from '@/hooks/use-people';
+import { usePeoplePage } from '@/hooks/use-people';
 import { useAuth } from '@/components/auth/auth-provider';
 import { Input } from '@/components/ui/input';
 import {
@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   BookUser,
@@ -41,41 +42,29 @@ import {
   EyeOff,
   ExternalLink,
 } from 'lucide-react';
-import type { Person } from '@/types';
+import { getContactDisplay } from '@/lib/directory-contact';
 
 type FilterGender = 'all' | '1' | '2';
 type FilterStatus = 'all' | 'living' | 'deceased';
 
-function getContactDisplay(person: Person, isAuthenticated: boolean, isEditorRole: boolean, linkedPersonId?: string) {
-  // Viewers cannot see contact info at all
-  if (!isEditorRole && person.id !== linkedPersonId) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  // Privacy level 2 = private: hide contacts from everyone except the person themselves
-  if (person.privacy_level === 2 && person.id !== linkedPersonId) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  // Privacy level 1 = members only: hide contacts from non-authenticated users
-  if (person.privacy_level === 1 && !isAuthenticated) {
-    return { phone: null, email: null, address: null, masked: true };
-  }
-  return {
-    phone: person.phone || null,
-    email: person.email || null,
-    address: person.address || person.hometown || null,
-    masked: false,
-  };
-}
-
 export default function DirectoryPage() {
-  const { data: people, isLoading } = usePeople();
-  const { user, profile, isEditor: isEditorRole } = useAuth();
-  const isAuthenticated = !!user;
-
   const [search, setSearch] = useState('');
   const [generationFilter, setGenerationFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<FilterGender>('all');
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
+  const directoryQuery = usePeoplePage({
+    search: search.trim() || undefined,
+    generation: generationFilter === 'all' ? undefined : Number(generationFilter),
+    gender: genderFilter === 'all' ? undefined : Number(genderFilter) as 1 | 2,
+    isLiving: statusFilter === 'all' ? undefined : statusFilter === 'living',
+  });
+  const people = useMemo(
+    () => directoryQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [directoryQuery.data],
+  );
+  const isLoading = directoryQuery.isLoading;
+  const { user } = useAuth();
+  const isAuthenticated = !!user;
 
   // Get unique generations for filter
   const generations = useMemo(() => {
@@ -84,34 +73,7 @@ export default function DirectoryPage() {
     return gens;
   }, [people]);
 
-  // Filter and search
-  const filteredPeople = useMemo(() => {
-    if (!people) return [];
-
-    return people.filter(p => {
-      // Only show living people in directory (they have contact info)
-      if (statusFilter === 'living' && !p.is_living) return false;
-      if (statusFilter === 'deceased' && p.is_living) return false;
-
-      // Search
-      if (search) {
-        const q = search.toLowerCase();
-        const matchName = p.display_name.toLowerCase().includes(q);
-        const matchPhone = p.phone?.toLowerCase().includes(q);
-        const matchEmail = p.email?.toLowerCase().includes(q);
-        const matchAddress = p.address?.toLowerCase().includes(q);
-        if (!matchName && !matchPhone && !matchEmail && !matchAddress) return false;
-      }
-
-      // Generation
-      if (generationFilter !== 'all' && p.generation !== Number(generationFilter)) return false;
-
-      // Gender
-      if (genderFilter !== 'all' && p.gender !== Number(genderFilter)) return false;
-
-      return true;
-    });
-  }, [people, search, generationFilter, genderFilter, statusFilter]);
+  const filteredPeople = people;
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -187,7 +149,7 @@ export default function DirectoryPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardDescription>
-              {isLoading ? 'Đang tải...' : `${filteredPeople.length} thành viên`}
+              {isLoading ? 'Đang tải...' : `${filteredPeople.length} thành viên đã tải`}
             </CardDescription>
             {!isAuthenticated && (
               <Badge variant="outline" className="gap-1">
@@ -229,7 +191,7 @@ export default function DirectoryPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredPeople.map(person => {
-                    const contact = getContactDisplay(person, isAuthenticated, isEditorRole, profile?.linked_person);
+                    const contact = getContactDisplay(person);
                     return (
                       <TableRow key={person.id}>
                         <TableCell>
@@ -263,48 +225,48 @@ export default function DirectoryPage() {
                           <Badge variant="outline">{person.generation}</Badge>
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.phone.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.phone ? (
+                          ) : contact.phone.value ? (
                             <a
-                              href={`tel:${contact.phone}`}
+                              href={`tel:${contact.phone.value}`}
                               className="flex items-center gap-1 text-sm hover:underline"
                             >
                               <Phone className="h-3 w-3 text-muted-foreground" />
-                              {contact.phone}
+                              {contact.phone.value}
                             </a>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.email.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.email ? (
+                          ) : contact.email.value ? (
                             <a
-                              href={`mailto:${contact.email}`}
+                              href={`mailto:${contact.email.value}`}
                               className="flex items-center gap-1 text-sm hover:underline"
                             >
                               <Mail className="h-3 w-3 text-muted-foreground" />
-                              {contact.email}
+                              {contact.email.value}
                             </a>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
                         <TableCell>
-                          {contact.masked ? (
+                          {contact.address.masked ? (
                             <span className="flex items-center gap-1 text-muted-foreground text-sm">
                               <EyeOff className="h-3 w-3" /> Ẩn
                             </span>
-                          ) : contact.address ? (
+                          ) : contact.address.value ? (
                             <span className="flex items-center gap-1 text-sm">
                               <MapPin className="h-3 w-3 text-muted-foreground shrink-0" />
-                              <span className="truncate max-w-[180px]">{contact.address}</span>
+                              <span className="truncate max-w-[180px]">{contact.address.value}</span>
                             </span>
                           ) : (
                             <span className="text-sm text-muted-foreground">—</span>
@@ -329,6 +291,17 @@ export default function DirectoryPage() {
                   })}
                 </TableBody>
               </Table>
+              {directoryQuery.hasNextPage && (
+                <div className="flex justify-center p-4">
+                  <Button
+                    variant="outline"
+                    onClick={() => directoryQuery.fetchNextPage()}
+                    disabled={directoryQuery.isFetchingNextPage}
+                  >
+                    {directoryQuery.isFetchingNextPage ? 'Đang tải...' : 'Tải thêm'}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </CardContent>

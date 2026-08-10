@@ -9,25 +9,27 @@
 'use client';
 
 import { useState } from 'react';
-import { useCreatePerson } from '@/hooks/use-people';
-import { useAddPersonToParentFamily } from '@/hooks/use-families';
+import { useCreateChildPerson, useCreatePerson } from '@/hooks/use-people';
+import { useAuth } from '@/components/auth/auth-provider';
 import { PersonForm } from '@/components/people/person-form';
 import { PersonCombobox } from '@/components/shared/person-combobox';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, Users } from 'lucide-react';
+import { ArrowLeft, Lock, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { PersonFormData } from '@/lib/validations/person';
 import type { SearchPerson } from '@/types';
+import { canAccessPersonCreationForm } from '@/lib/person-creation-access';
 
 // ─── NewPersonPage ────────────────────────────────────────────────────────────
 
 export default function NewPersonPage() {
   const router = useRouter();
-  const createMutation = useCreatePerson();
-  const addToParentMutation = useAddPersonToParentFamily();
+  const { profile, isLoading: authLoading } = useAuth();
+  const createRootMutation = useCreatePerson();
+  const createChildMutation = useCreateChildPerson();
 
   const [selectedFather, setSelectedFather] = useState<SearchPerson | null>(null);
   const [selectedMother, setSelectedMother] = useState<SearchPerson | null>(null);
@@ -41,16 +43,26 @@ export default function NewPersonPage() {
 
   const handleSubmit = async (data: PersonFormData) => {
     try {
-      const person = await createMutation.mutateAsync(data);
+      if (!canAccessPersonCreationForm(profile)) {
+        toast.error('Bạn không có quyền tạo thành viên');
+        return;
+      }
 
-      // Link to parent family if father or mother was selected
-      if (selectedFather || selectedMother) {
-        await addToParentMutation.mutateAsync({
+      const hasParentAnchor = Boolean(selectedFather || selectedMother);
+      const isScopedEditor = profile?.role === 'editor' && Boolean(profile.edit_root_person_id);
+
+      if (!hasParentAnchor && isScopedEditor) {
+        toast.error('Editor theo nhánh phải chọn ít nhất một cha hoặc mẹ trong phạm vi được phép');
+        return;
+      }
+
+      const person = hasParentAnchor
+        ? await createChildMutation.mutateAsync({
+          input: data,
           fatherId: selectedFather?.id || null,
           motherId: selectedMother?.id || null,
-          childPersonId: person.id,
-        });
-      }
+        })
+        : await createRootMutation.mutateAsync(data);
 
       toast.success('Đã thêm thành công');
       router.push(`/people/${person.id}`);
@@ -61,7 +73,41 @@ export default function NewPersonPage() {
     }
   };
 
-  const isLoading = createMutation.isPending || addToParentMutation.isPending;
+  const isLoading = authLoading || createRootMutation.isPending || createChildMutation.isPending;
+
+  if (authLoading) {
+    return (
+      <div className="container mx-auto p-4 max-w-4xl">
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            Đang xác minh quyền tạo thành viên...
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!canAccessPersonCreationForm(profile)) {
+    return (
+      <div className="container mx-auto p-4 max-w-4xl">
+        <Card className="border-orange-200">
+          <CardContent className="py-12 text-center">
+            <Lock className="h-10 w-10 text-orange-400 mx-auto mb-4" />
+            <p className="text-orange-700 font-medium mb-2">Cần quyền chỉnh sửa gia phả</p>
+            <p className="text-sm text-muted-foreground mb-4">
+              Chỉ quản trị viên hoặc editor đang hoạt động mới được tạo thành viên.
+            </p>
+            <Button asChild variant="outline">
+              <Link href="/people">
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Quay lại
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto p-4 max-w-4xl space-y-6">

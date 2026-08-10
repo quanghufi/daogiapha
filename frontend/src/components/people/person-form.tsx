@@ -9,7 +9,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { personSchema, type PersonFormData, defaultPersonValues } from '@/lib/validations/person';
 import { Button } from '@/components/ui/button';
@@ -76,7 +76,7 @@ export function PersonForm({ person, defaultValues: extraDefaults, lockedGenerat
     } : { ...defaultPersonValues, ...extraDefaults },
   });
 
-  const isLiving = form.watch('is_living');
+  const isLiving = useWatch({ control: form.control, name: 'is_living' });
 
   // Sync lockedGeneration into form whenever parent selection changes
   useEffect(() => {

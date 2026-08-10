@@ -323,8 +323,10 @@ Milestones:
 
 ### Migration Strategy
 
-> **DO NOT** modify `database-setup.sql` directly. Create a separate migration file:
-> `frontend/supabase/sprint6-migration.sql` with all new tables, RLS policies, and indexes.
+> Sprint 6 schema is now consolidated into the canonical history under
+> `frontend/supabase/migrations/`. Future schema changes must add a timestamped migration there and
+> be validated locally from `frontend/` with `pnpm db:reset`. Retired standalone SQL files are
+> historical only and must not be run.
 >
 > **Data layer:** Split new functions into separate modules to avoid bloating `supabase-data.ts`:
 > - `supabase-data-achievements.ts`
@@ -391,7 +393,7 @@ Milestones:
 ### Exit Criteria
 
 ```
-✅ sprint6-migration.sql applies without errors
+✅ Canonical migrations apply locally with `pnpm db:reset`
 ✅ Achievements display with category filters
 ✅ Fund dashboard shows balance and transactions
 ✅ Scholarships can be created, approved, and paid
@@ -463,7 +465,7 @@ Milestones:
 | S4 | Contributions | ✅ Workflow complete | PASS |
 | S5 | GEDCOM | ✅ Valid export | PASS |
 | S5 | Error boundaries | ✅ All routes covered | PASS |
-| S6 | DB migration | ✅ sprint6-migration.sql applies cleanly | PASS |
+| S6 | DB migration | ✅ Canonical migration chain applies cleanly | PASS |
 | S6 | Achievements | ✅ Honors page with filters | PASS |
 | S6 | Fund | ✅ Dashboard with balance | PASS |
 | S6 | Charter | ✅ Articles with categories | PASS |
@@ -506,7 +508,7 @@ Milestones:
 | Framer Motion | 12.34.3 | S3 | |
 | Lucide React | 0.575.0 | S1 | Icons |
 
-> **Note:** Zustand 5.0.11 is installed but not actively used. State management is handled via React Context (AuthProvider) + React Query cache.
+> **Note:** Zustand is not part of the production dependency graph. State management is handled via React Context (AuthProvider) + React Query cache.
 
 ---
 
@@ -558,7 +560,7 @@ cau_duong_assignments    -- Phân công từng lễ
 └── UNIQUE(pool_id, year, ceremony_type)
 ```
 
-**Migration file:** `frontend/supabase/cau-duong-migration.sql`
+**Canonical migration:** `frontend/supabase/migrations/20260224000000_baseline.sql`
 
 ### Algorithm: DFS Preorder Traversal
 
@@ -593,9 +595,9 @@ Rotation logic:
 | Day | Task | Hours | Owner | Status |
 |-----|------|-------|-------|--------|
 | **Day 1: Database + Types** | | | | |
-| | Tạo `cau-duong-migration.sql` (tables + RLS) | 2h | @fullstack | ✅ |
+| | Add Cầu đương tables and RLS to the canonical migration history | 2h | @fullstack | ✅ |
 | | Thêm types vào `src/types/index.ts` | 1h | @fullstack | ✅ |
-| | Run migration trên Supabase | 0.5h | @fullstack | ⏳ |
+| | Validate the canonical chain locally with `pnpm db:reset` | 0.5h | @fullstack | ⏳ |
 | **Day 2: Data Layer + Hooks** | | | | |
 | | Tạo `src/lib/supabase-data-cau-duong.ts` | 3h | @fullstack | ✅ |
 | | Implement DFS algorithm (`buildDFSOrder`) | 1h | @fullstack | ✅ |
@@ -636,7 +638,8 @@ Rotation logic:
 ```
 frontend/
 ├── supabase/
-│   └── cau-duong-migration.sql   ✅ Created
+│   └── migrations/
+│       └── 20260224000000_baseline.sql   ✅ Canonical schema
 ├── src/
 │   ├── types/
 │   │   └── index.ts              ✅ Added CauDuong types

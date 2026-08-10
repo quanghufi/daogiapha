@@ -48,8 +48,11 @@ export function AvatarUpload({ person, canEdit, size = 'lg' }: AvatarUploadProps
 
     setIsUploading(true);
     try {
-      const url = await uploadFile(file, person.id);
-      await updateMutation.mutateAsync({ id: person.id, input: { avatar_url: url } });
+      const path = await uploadFile(file, person.id);
+      await updateMutation.mutateAsync({
+        id: person.id,
+        input: { avatar_url: null, avatar_path: path },
+      });
       toast.success('Đã cập nhật ảnh đại diện');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi khi tải ảnh lên');
@@ -62,7 +65,7 @@ export function AvatarUpload({ person, canEdit, size = 'lg' }: AvatarUploadProps
   return (
     <div className="relative group">
       <Avatar className={sizeClass}>
-        <AvatarImage src={person.avatar_url} alt={person.display_name} />
+        <AvatarImage src={person.avatar_url || undefined} alt={person.display_name} />
         <AvatarFallback className={`${genderColor} ${textSize}`}>
           {initials || <User className={iconSize} />}
         </AvatarFallback>
