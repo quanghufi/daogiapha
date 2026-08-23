@@ -1,96 +1,45 @@
 name: Keep Supabase Alive
 
-# Thực hiện database query thật để tránh Supabase tự đình chỉ dự án
-# Supabase chỉ tính "activity" khi có database query thật, KHÔNG tính health check ping
-# Free tier: tự đình chỉ sau 7 ngày không có database activity
+# Thực hiện database query thật để tránh Supabase tự đình chỉ dự án.
+# Supabase chỉ tính activity khi có database query thật.
 
 on:
   schedule:
-    # Chạy mỗi 5 ngày lúc 06:00 UTC (13:00 giờ Việt Nam)
+    # Chạy mỗi 5 ngày lúc 06:00 UTC (13:00 giờ Việt Nam).
     - cron: '0 6 */5 * *'
-  workflow_dispatch: # Cho phép chạy thủ công
+  workflow_dispatch:
 
 env:
-  SUPABASE_PROJECT_REF: nwdocopiysrnzmaijgyf
   SUPABASE_URL: https://nwdocopiysrnzmaijgyf.supabase.co
 
 jobs:
   keep-alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Query database (people table - public records)
+      - name: Query children table
         env:
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          echo "🏓 Pinging Supabase với real database query..."
-          echo "⏰ Time: $(date -u)"
+          set -euo pipefail
+          echo "Querying children table..."
+          echo "Time: $(date -u)"
 
-          # Query thật vào bảng people (public records, không cần auth)
-          # Đây là cách DUY NHẤT để reset timer đình chỉ của Supabase
-          RESPONSE=$(curl -s -w "\n%{http_code}" \
-            "${SUPABASE_URL}/rest/v1/people?privacy_level=eq.0&select=id&limit=1" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-            -H "Range: 0-0")
+          HTTP_CODE=$(curl -sS -o children-response.json -w "%{http_code}" \
+            "${SUPABASE_URL}/rest/v1/children?select=*&limit=10" \
+            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}")
 
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
-          BODY=$(echo "$RESPONSE" | head -n-1)
+          echo "HTTP Status: ${HTTP_CODE}"
 
-          echo "📊 HTTP Status: $HTTP_CODE"
-          echo "📦 Response: $BODY"
-
-          if [ "$HTTP_CODE" -eq 200 ] || [ "$HTTP_CODE" -eq 206 ]; then
-            echo "✅ Database query thành công! Supabase sẽ không bị đình chỉ."
+          if [ "${HTTP_CODE}" -eq 200 ] || [ "${HTTP_CODE}" -eq 206 ]; then
+            echo "Database query successful."
           else
-            echo "❌ Query thất bại với HTTP $HTTP_CODE"
+            echo "Database query failed with HTTP ${HTTP_CODE}."
             exit 1
-          fi
-
-      - name: Query database (families table)
-        env:
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          echo "📡 Query bảng families..."
-
-          RESPONSE=$(curl -s -w "\n%{http_code}" \
-            "${SUPABASE_URL}/rest/v1/families?select=id&limit=1" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}")
-
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
-          echo "📊 families HTTP Status: $HTTP_CODE"
-
-          if [ "$HTTP_CODE" -eq 200 ] || [ "$HTTP_CODE" -eq 206 ]; then
-            echo "✅ families query OK"
-          else
-            echo "⚠️ families query returned HTTP $HTTP_CODE (non-fatal)"
-          fi
-
-      - name: Query database (events table)
-        env:
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-        run: |
-          echo "📅 Query bảng events..."
-
-          RESPONSE=$(curl -s -w "\n%{http_code}" \
-            "${SUPABASE_URL}/rest/v1/events?select=id&limit=1" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}")
-
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
-          echo "📊 events HTTP Status: $HTTP_CODE"
-
-          if [ "$HTTP_CODE" -eq 200 ] || [ "$HTTP_CODE" -eq 206 ]; then
-            echo "✅ events query OK"
-          else
-            echo "⚠️ events query returned HTTP $HTTP_CODE (non-fatal)"
           fi
 
       - name: Summary
         run: |
-          echo ""
-          echo "═══════════════════════════════════════"
-          echo "🎉 Keep-alive hoàn tất: $(date -u)"
-          echo "📋 Đã query 3 bảng: people, families, events"
-          echo "⏭️  Lần chạy tiếp theo: sau ~5 ngày"
-          echo "═══════════════════════════════════════"
+          echo "Keep-alive completed: $(date -u)"
+          echo "Query: select * from children limit 10"
+          echo "Next scheduled run: approximately 5 days"
