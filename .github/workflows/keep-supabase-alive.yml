@@ -18,16 +18,21 @@ jobs:
     steps:
       - name: Query children table
         env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_API_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
           echo "Querying children table..."
           echo "Time: $(date -u)"
+          if [ -z "${SUPABASE_API_KEY}" ]; then
+            echo "Missing Supabase API key. Configure SUPABASE_SERVICE_ROLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY in repository secrets."
+            exit 1
+          fi
+
 
           HTTP_CODE=$(curl -sS -o children-response.json -w "%{http_code}" \
             "${SUPABASE_URL}/rest/v1/children?select=*&limit=10" \
-            -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}")
+            -H "apikey: ${SUPABASE_API_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_API_KEY}")
 
           echo "HTTP Status: ${HTTP_CODE}"
 
