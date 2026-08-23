@@ -32,6 +32,8 @@ jobs:
           echo "HTTP Status: ${HTTP_CODE}"
 
           if [ "${HTTP_CODE}" -eq 200 ] || [ "${HTTP_CODE}" -eq 206 ]; then
+            ROW_COUNT=$(jq 'length' children-response.json)
+            echo "Rows returned: ${ROW_COUNT}"
             echo "Database query successful."
           else
             echo "Database query failed with HTTP ${HTTP_CODE}."
